@@ -44,8 +44,15 @@ def fetch(key, api, path, params, tag):
     except urllib.error.HTTPError as e:
         record["status"] = e.code
         record["error"] = "HTTPError"
+        try:
+            record["body"] = e.read().decode("utf-8", "replace")
+        except Exception:
+            pass
     except Exception as e:
         record["error"] = type(e).__name__
+    if record["body"]:
+        for secret in {key, urllib.parse.quote(key, safe=""), urllib.parse.quote_plus(key)}:
+            record["body"] = record["body"].replace(secret, "[KEY]")
     record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     record["received_at"] = datetime.now(KST).isoformat(timespec="milliseconds")
     return record
