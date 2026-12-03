@@ -1,5 +1,7 @@
 import argparse
 import json
+import logging
+import os
 import sys
 import time
 import urllib.error
@@ -15,6 +17,72 @@ TARGETS = [
     ("location", "buslocationservice/v2/getBusLocationListv2", {"routeId": "216000107"}),
     ("arrival", "busarrivalservice/v2/getBusArrivalListv2", {"stationId": "204000060"}),
 ]
+
+
+class JsonLinesHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            now = datetime.now(KST)
+            entry = {
+                "at": now.isoformat(timespec="milliseconds"),
+                "level": record.levelname,
+                "event": record.getMessage(),
+                "pid": os.getpid(),
+                **getattr(record, "data", {}),
+            }
+            if record.exc_info:
+                entry["traceback"] = logging.Formatter().formatException(record.exc_info)
+            folder = ROOT / "logs" / record.name
+            folder.mkdir(parents=True, exist_ok=True)
+            with open(folder / f"{now:%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+        except Exception:
+            self.handleError(record)
+
+
+def get_logger(name):
+    logger = logging.getLogger(name)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    if not logger.handlers:
+        logger.addHandler(JsonLinesHandler())
+    return logger
+
+
+def run_logged(log, main):
+    try:
+        main()
+    except KeyboardInterrupt:
+        log.warning("interrupted")
+        sys.exit(130)
+    except Exception:
+        log.exception("crashed")
+        raise
+
+
+def format_left(seconds):
+    minutes, secs = divmod(max(0, round(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}시간 {minutes:02d}분"
+    return f"{minutes}분 {secs:02d}초"
+
+
+def show_progress(name, done, total, left, note=""):
+    ratio = min(done / total, 1) if total else 1
+    filled = int(ratio * 20)
+    finish = datetime.now(KST) + timedelta(seconds=left)
+    line = (
+        f"[{'#' * filled}{'-' * (20 - filled)}] {ratio:4.0%} {done}/{total} | "
+        f"남은 시간 {format_left(left)} (예상 종료 {finish:%H:%M}) {note}"
+    )
+    if sys.stdout.isatty():
+        print(f"\r{line:<110}", end="", flush=True)
+    else:
+        print(line, flush=True)
+    folder = ROOT / "data" / "progress"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.txt").write_text(f"{datetime.now(KST):%Y-%m-%d %H:%M:%S} {line}\n", encoding="utf-8")
 
 
 def load_key():
@@ -67,14 +135,13 @@ def result_code(record):
 
 def collect_once(key, out_dir, tag):
     out_dir.mkdir(parents=True, exist_ok=True)
+    records = []
     for api, path, params in TARGETS:
         record = fetch(key, api, path, params, tag)
         with open(out_dir / f"{record['requested_at'][:10]}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
-        print(
-            record["requested_at"][11:19], api, "status", record["status"],
-            "resultCode", result_code(record), record["error"] or "", flush=True,
-        )
+        records.append(record)
+    return records
 
 
 def at_time(day, hhmm):
@@ -92,30 +159,66 @@ def main():
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
 
+    log = get_logger("collect")
     key = load_key()
     if args.once:
-        collect_once(key, args.out, args.tag)
+        log.info("once", extra={"data": {"tag": args.tag, "out": args.out}})
+        for record in collect_once(key, args.out, args.tag):
+            print(
+                record["requested_at"][11:19], record["api"], "status", record["status"],
+                "resultCode", result_code(record), record["error"] or "", flush=True,
+            )
         return
 
     now = datetime.now(KST)
     start, end = at_time(now, args.start), at_time(now, args.end)
     if now >= end:
+        log.warning("missed_window", extra={"data": {"start": start, "end": end}})
         sys.exit(f"오늘 수집 시간({args.start}~{args.end})이 지났습니다.")
     print(f"{start:%Y-%m-%d %H:%M}~{end:%H:%M} 수집, {args.interval}초 간격", flush=True)
 
+    total = -(-int((end - start).total_seconds()) // args.interval)
+    log.info("started", extra={"data": {
+        "start": start, "end": end, "interval": args.interval, "tag": args.tag, "out": args.out,
+    }})
+    collected = failed = 0
     next_at = start
+    heartbeat = None
     while next_at < end:
         now = datetime.now(KST)
         if now < next_at:
+            if now < start:
+                if heartbeat is None or (now - heartbeat).total_seconds() >= 600:
+                    log.info("waiting")
+                    heartbeat = now
+                show_progress("collect", 0, total, (end - now).total_seconds(),
+                              f"| 시작까지 {format_left((start - now).total_seconds())}")
             time.sleep(min((next_at - now).total_seconds(), 30))
             continue
         if now >= end:
             break
-        collect_once(key, args.out, args.tag)
+        records = collect_once(key, args.out, args.tag)
+        collected += 1
+        for r in records:
+            code = result_code(r)
+            ok = code in (0, 4)
+            failed += not ok
+            log.log(logging.INFO if ok else logging.ERROR, "request", extra={"data": {
+                "api": r["api"], "status": r["status"], "resultCode": code,
+                "error": r["error"], "elapsed_ms": r["elapsed_ms"],
+                **({} if ok else {"body": (r["body"] or "")[:500]}),
+            }})
+        late = (now - next_at).total_seconds()
+        if late >= args.interval:
+            log.warning("gap", extra={"data": {"expected": next_at, "late_seconds": round(late)}})
         while next_at <= datetime.now(KST):
             next_at += timedelta(seconds=args.interval)
-    print("수집 종료", flush=True)
+        passed = min(round((next_at - start).total_seconds() / args.interval), total)
+        show_progress("collect", passed, total, (end - datetime.now(KST)).total_seconds(),
+                      f"| 수집 {collected}회, 실패 {failed}건")
+    log.info("finished", extra={"data": {"collected": collected, "failed": failed}})
+    print(f"\n수집 종료: {collected}회, 실패 {failed}건", flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    run_logged(get_logger("collect"), main)

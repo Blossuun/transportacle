@@ -8,7 +8,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from collect import KST, ROOT, load_key
+from collect import KST, ROOT, get_logger, load_key, run_logged, show_progress
 
 URL = "https://apis.data.go.kr/1613000/RouteCongestionLevel/getRouteCongestionLevel"
 ROUTE_ID = "41007164"
@@ -56,7 +56,15 @@ def main():
 
     key = load_key()
     args.out.mkdir(parents=True, exist_ok=True)
-    calls = saved = empty = 0
+    span = (args.end - args.start).days + 1
+    todo = sum(not (args.out / f"{args.start + timedelta(i):%Y%m%d}.json").exists() for i in range(span))
+    print(f"전체 {span}일 중 {todo}일 남음, 이번 실행 한도 {args.limit}건", flush=True)
+    log = get_logger("backfill_congestion")
+    log.info("started", extra={"data": {
+        "start": args.start, "end": args.end, "limit": args.limit, "todo": todo, "out": args.out,
+    }})
+    began = time.monotonic()
+    calls = saved = empty = checked = 0
     reason = "범위 완료"
     day = args.end
     try:
@@ -80,12 +88,28 @@ def main():
                     tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
                     tmp.replace(path)
                     saved += 1
+                checked += 1
+                log.info("day", extra={"data": {
+                    "day": day, "rows": {k: len(v) for k, v in rows.items()}, "calls": calls,
+                }})
+                by_limit = int((args.limit - calls) / (calls / checked))
+                remaining = min(todo - checked, by_limit)
+                if sys.stdout.isatty() or checked % 10 == 0 or remaining == 0:
+                    show_progress(
+                        "backfill_congestion", checked, checked + remaining,
+                        (time.monotonic() - began) / checked * remaining,
+                        f"| {day} | 호출 {calls}/{args.limit} | 전체 남은 날 {todo - checked}",
+                    )
             day -= timedelta(days=1)
     except Stop as e:
         reason = str(e)
-    print(f"호출 {calls}, 저장 {saved}일, 자료 없음 {empty}일, 다음 날짜 {day}, 종료 이유: {reason}", flush=True)
-    sys.exit(0 if reason == "범위 완료" or reason.startswith("호출") else 1)
+    print(f"\n호출 {calls}, 저장 {saved}일, 자료 없음 {empty}일, 다음 날짜 {day}, 종료 이유: {reason}", flush=True)
+    ok = reason == "범위 완료" or reason.startswith("호출")
+    (log.info if ok else log.error)("finished", extra={"data": {
+        "calls": calls, "saved": saved, "empty": empty, "next_day": day, "reason": reason,
+    }})
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
-    main()
+    run_logged(get_logger("backfill_congestion"), main)
