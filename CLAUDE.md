@@ -21,6 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 빠짐없이, 짧게 남긴다. 자세한 내용은 자동 로그에 맡기고 문서는 훑어보기 쉽게 유지한다. 사용자가 따로 요청하지 않아도 해당 턴 안에 적는다.
 
 - **문제와 해결**: 오류, 차단, 잘못된 가정, 데이터 이상, 놓친 수집, 되돌린 결정이 생기면 `docs/troubleshooting.md`의 맞는 표 맨 위에 **한 줄**을 추가한다. 칸마다 한두 문장을 넘기지 않는다. 같은 문제가 이어지면 새 줄 대신 기존 줄을 고친다. 해결하지 못한 것과 Claude의 실수도 적는다.
+- **데이터 소스**: 포털과 데이터를 확인하면 쓸모가 없어도 `docs/data-sources.md`의 맞는 표에 주소, 내용, 상태를 한 줄로 적는다. 새 데이터를 찾기 전에 이 문서부터 본다.
 - **분석 결론**: `docs/findings.md`에 적는다.
 - **설계 결정**: 되돌리기 어렵거나 대안을 비교해 고른 결정은 `docs/decisions/NNNN-제목.md`에 배경, 결정, 이유, 버린 대안, 남은 위험으로 적는다. 결정이 바뀌면 옛 문서의 상태만 "대체됨"으로 바꾸고 새 문서를 만든다.
 - **실행 로그**: 자동으로 쌓이며 Git에서 제외된다. `logs/claude/`는 Claude 도구 실행(`.claude/hooks/log_tool_use.py`), `logs/collect/`와 `logs/backfill_congestion/`은 수집기 로그다. `started` 뒤에 `finished`, `interrupted`, `crashed`가 없으면 강제 종료된 것이고 마지막 줄이 마지막으로 살아 있던 시각이다.
@@ -43,6 +44,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # 실시간 수집: 당일 16:00~22:00, 60초 간격. 시작 전이면 기다리고 종료 시각이 지났으면 바로 끝난다
 python collector/collect.py --tag 준법투쟁
 
+# 3103번 안내표(docs/3103-guide.md) 다시 만들기
+python analysis/bus_guide.py
+
 # API 1회 호출로 동작 확인 (--out으로 실제 데이터와 분리)
 python collector/collect.py --once --tag test --out <임시 폴더>
 
@@ -58,6 +62,9 @@ python collector/backfill_congestion.py --start 2026-10-28 --end 2026-11-01 --li
 - `collector/backfill_congestion.py`: 국토부 노선별 혼잡도를 `data/congestion/41007164/YYYYMMDD.json`에 하루 1개씩 저장한다. `collect.py`의 `load_key`, `ROOT`, `KST`를 가져다 쓴다. 60일이 지난 빈 날짜는 빈 파일로 저장해 다시 묻지 않고, 최근 빈 날짜는 다음 실행 때 다시 조회한다.
 - `data/`는 Git에서 제외된다. `data/past_arrival/3103/`은 경기버스정보에서 받은 기록으로, 약관상 상업적 이용과 무단 배포가 금지되므로 공개하지 않는다.
 
+- `data/gg_seat_history/`: 경기데이터드림 2026년 1~10월 원본 zip과 3103번 추출본. `3103.csv`는 카드태그 시각과 잔여좌석, `operation_3103/`은 편별 정류장 도착·출발 시각(CP949). 운행사원ID와 차량번호가 있으므로 공개하거나 분석에 쓰지 않는다.
+- `data/calendar/holidays.json`, `data/weather/asos_119_2026.json`: 공휴일과 수원 시간별 날씨.
+
 Kafka 등 스트리밍 스택은 아직 없다. 수집 값이 쓸 만한지 확인한 뒤 붙인다.
 
 ## 3103번 식별자
@@ -65,7 +72,7 @@ Kafka 등 스트리밍 스택은 아직 없다. 수집 값이 쓸 만한지 확�
 | 항목 | 값 |
 |---|---|
 | 경기도 API `routeId` | `216000107` |
-| 국토부 혼잡도 `rte_id` | `41007164` (응답에 노선번호가 없어 경유지와 정류장 순번으로 추정) |
+| 국토부 혼잡도 `rte_id` | `41007164` (국토부 버스노선 API에서 `rte_no` 3103으로 확인) |
 | 회차점 | `staOrder` 30, 국가기록원성남분원.코이카 `204000199` |
 | 안산 방향 승차 정류장 | 31 제2테크노밸리 `204000060`, 32 삼평교 `206000542`, 33 금토천교 `206000543`, 34 화랑공원남편 `206000544` |
 
@@ -77,6 +84,6 @@ Kafka 등 스트리밍 스택은 아직 없다. 수집 값이 쓸 만한지 확�
 - 도착 API의 `flag`가 `PASS`여도 도착 예측이 빈 값일 수 있다. `WAIT`(회차지대기)의 실제 동작은 미확인이다.
 - 응답의 `queryTime`은 PC 시각과 다르고 API마다 차이도 다르다(관측값 약 8초, 43초).
 - 혼잡도 API는 `numOfRows` 1,000은 되고 10,000은 `INVALID_PARAMETER`다. 자료가 없으면 `NO_DATA_FOUND`를 반환한다. `cgst`의 단위와 `opr_trntm`의 정확한 의미는 미확인이다.
-- API별 일일 호출 한도는 미확인이다.
+- 일일 호출 한도(포털 표기, 개발계정): 경기도 버스위치·도착과 국토부 혼잡도 1,000건, 기상청 ASOS와 특일 정보 10,000건.
 - `m.gbis.go.kr`의 내부 주소는 공식 API가 아니며, 추가 호출이 권한 검사에서 거부된 적이 있다. 사용자 확인 없이 호출하지 않는다.
 - 경기데이터드림(`data.gg.go.kr`, `openapi.gg.go.kr`)은 curl 접속을 보안 정책으로 차단했다. 우회하지 않는다.

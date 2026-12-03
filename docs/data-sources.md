@@ -1,0 +1,83 @@
+# 데이터 소스 목록
+
+2026-12-02~03에 직접 본 포털과 데이터. 새로 확인하면 맞는 표에 한 줄을 추가한다.
+
+**상태**: 📦 받음 · 🔑 API 사용 가능 · 📝 활용신청 필요 · 👀 후보(내용 미확인) · ❌ 제외
+**쓸모**는 3103번 판교→안산 기준이다.
+
+## 한눈에 보기: 지금 쓰는 것
+
+| 용도 | 데이터 | 위치 |
+|---|---|---|
+| 정류장별 빈자리·시각 | 좌석형 시내버스 잔여 좌석 이력 | `data/gg_seat_history/3103.csv` |
+| 편별 도착·출발 시각 | 운행기록표 | `data/gg_seat_history/operation_3103/` |
+| 시간대별 혼잡도 | 국토부 노선별 혼잡도 | `data/congestion/41007164/` |
+| 실시간 위치·도착 | 경기도 버스위치·버스도착 API | `data/raw/` |
+| 공휴일, 날씨 | 천문연 특일, 기상청 ASOS | `data/calendar/`, `data/weather/` |
+
+## 경기데이터드림 ([data.gg.go.kr](https://data.gg.go.kr/portal/data/dataset/searchDatasetPage.do))
+
+키 `GG_DATA_KEY`. 파일은 활용 목적을 제출하고 브라우저로 받는다. curl 접속은 차단됐다. **새 자료는 최신순 목록부터 본다.**
+
+| 데이터 | 기간·단위 | 쓸모 | 상태 |
+|---|---|---|---|
+| [좌석형 시내버스 정류소별 운행 시간·잔여 좌석 이력](https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=95606815F8ACB218240439711375&infSeq=2) | 2026-01-01~10-31, 정류장별. 1회성. API는 12월 초 예정 | **가장 높음** | 📦 |
+| └ 노선별 자료_2026.zip (730MB) | 카드태그 시각, 잔여좌석. UTF-8, `\|` 구분 | | 📦 |
+| └ 운행기록표_2026.zip (1GB 표기) | 편별 정류장 도착·출발. CP949. 사원ID·차량번호 포함 | | 📦 |
+| [광역버스 노선별·정류장별·시간대별 승하차](https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=96F1E7F440966B9486CB39084852&infSeq=2) | 2025년 월별 12개. `_2511` 파일의 내용은 2025년 10월 | 중간 | 📦 1개만, 임시 폴더 |
+
+## 공공데이터포털: API ([data.go.kr](https://www.data.go.kr))
+
+키 `DATA_GO_KR_KEY`(Decoding). 데이터마다 활용신청이 필요하고, 안 하면 403 `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`가 나온다. 한도는 포털에 표기된 개발계정 기준.
+
+| 데이터 | 내용 | 하루 한도 | 쓸모 | 상태 |
+|---|---|---|---|---|
+| [경기도 버스위치](https://www.data.go.kr/data/15080648/openapi.do) | 노선 전체 차량, 빈자리, `vehId` | 1,000 | 높음 | 🔑 |
+| [경기도 버스도착](https://www.data.go.kr/data/15080346/openapi.do) | 정류장별 도착 예측, `flag` | 1,000 | 높음 | 🔑 |
+| [국토부 노선별 혼잡도](https://www.data.go.kr/data/15142068/openapi.do) | 정류장·시간대별. 조회 확인 2025-04-16~2026-11-06 | 1,000 | 중간 | 🔑 |
+| [국토부 버스노선](https://www.data.go.kr/data/15142030/openapi.do) | `rte_id`와 노선번호. `41007164` = 3103 | 1,000 | ID 확인용 | 🔑 |
+| [기상청 ASOS 시간자료](https://www.data.go.kr/data/15057210/openapi.do) | 시간별 기온·강수·적설. 수원(119) 사용 | 10,000 | 보정용 | 🔑 |
+| [천문연 특일 정보](https://www.data.go.kr/data/15012690/openapi.do) | 공휴일 | 10,000 | 보정용 | 🔑 |
+| [국토부 노선별 차내 재차인원](https://www.data.go.kr/data/15142063/openapi.do) | 시간대별 평균 재차인원 | 1,000 | 낮음(이력으로 대체) | 📝 |
+| [국토부 노선별 경유 정류장별 이용량](https://www.data.go.kr/data/15142057/openapi.do) | 정류장·시간대별 승하차 | 1,000 | 낮음 | 📝 |
+| [국토부 버스노선별 경유정류장](https://www.data.go.kr/data/15142031/openapi.do) | 정류장 순서 | 1,000 | 낮음 | 📝 |
+| [국토부 일반버스·도시철도 O/D](https://www.data.go.kr/data/15142069/openapi.do) | 읍면동 간 통행량. 15분 단위 항목 있음 | 1,000 | 대안 비교 후보 | 📝 |
+| [도로공사 톨게이트간 통행시간](https://www.data.go.kr/data/15076787/openapi.do), [영업소간 소요시간](https://www.data.go.kr/data/15076785/openapi.do) | 과거 평균. 기간과 3103 구간 포함 여부 미확인 | 기관별 | 미확인 | 👀 |
+
+국토부 교통카드 계열은 15142029~15142086에 30종이 있다(통행량, 환승, 평균통행시간, 정류장별 이용량 등).
+
+## 공공데이터포털: 파일
+
+| 데이터 | 포털 표기 | 쓸모 | 상태 |
+|---|---|---|---|
+| [도로공사 구간 통행시간](https://www.data.go.kr/data/15043743/fileData.do), [링크 통행시간](https://www.data.go.kr/data/15043742/fileData.do) | 2025년 6월 파일 | 소요시간 후보, 구간 미확인 | 👀 |
+| [도로공사 콘존 교통 소통 15분](https://www.data.go.kr/data/15103514/fileData.do), [5분](https://www.data.go.kr/data/15103518/fileData.do) | 파일 행 수가 10, 8로 표기됨 | 미확인 | 👀 |
+| [경기도 정류소별 승하차 집계](https://www.data.go.kr/data/15144886/fileData.do) | 2025-06-30, 노선 구분 없음 | 낮음 | 👀 |
+| [경기도 버스 차량이력](https://www.data.go.kr/data/15124069/fileData.do) | 2023년 등록, 승차정원 항목 | 낮음 | 👀 |
+| [경기교통공사 광역공공버스 수송실적](https://www.data.go.kr/data/15111293/fileData.do) | 연 단위 306행 | 낮음 | 👀 |
+
+## 서울 열린데이터광장 ([data.seoul.go.kr](https://data.seoul.go.kr/dataList/datasetTotalList.do))
+
+키 `SEOUL_DATA_KEY`. 이 사이트에서 텍스트를 추출하면 숨은 "서비스 종료" 문구가 섞이니 화면으로 확인한다.
+
+| 데이터 | 기간·단위 | 쓸모 | 상태 |
+|---|---|---|---|
+| [버스노선별 정류장별 승하차](https://data.seoul.go.kr/dataList/OA-12912/S/1/datasetView.do) | 일별, 월 파일(약 141~146MB). 3103 없음 | 없음, 서울 버스 확장용 | 🔑 |
+| [버스 시간대별 승하차](https://data.seoul.go.kr/dataList/OA-12913/S/1/datasetView.do) | 월 합계(약 15MB). 서울버스만 | 없음, 서울 버스 확장용 | 👀 |
+| [수도권 생활이동(출도착 행정동별 수단)](https://data.seoul.go.kr/dataList/OA-22657/F/1/datasetView.do) | 하루 약 90MB. 성남은 구 단위. 재배포 제한 | 낮음 | 📦 2026-10-29 하루 |
+| [지하철 혼잡도](https://data.seoul.go.kr/dataList/OA-12928/S/1/datasetView.do) | 30분 단위, 2026년 6월분까지 (검색 요약) | 지하철 확장용 | 👀 |
+| [지하철 시간대별 승하차](https://data.seoul.go.kr/dataList/OA-12252/S/1/datasetView.do) | 매월 5일 전월분 (검색 요약) | 지하철 확장용 | 👀 |
+
+## 그 밖의 사이트
+
+| 사이트 | 내용 | 주의 |
+|---|---|---|
+| [경기버스정보](https://m.gbis.go.kr/search) | 최근 7일 정류장별 도착시각·빈자리. `data/past_arrival/3103/`에 2026-11-25~30 | 내부 주소는 공식 API가 아님. 상업적 이용·무단 배포 금지. 호출 전 사용자 확인 |
+| [고속도로 공공데이터 포털](https://data.ex.co.kr) | 영업소간 통행시간, 구간속도 등(검색 요약) | 접속 시간 초과로 원문 미확인 |
+| [교통카드 빅데이터 시스템](https://www.stcis.go.kr/wps/openapi/devsvc/openApiDevList.do) | 교통카드 API 목록(검색 요약) | 원문 미확인 |
+
+## 관련 문서
+
+- 쓸모 판단 근거와 분석 결론: `docs/findings.md`
+- 겪은 오류: `docs/troubleshooting.md`
+- API 값의 주의점: `CLAUDE.md`
