@@ -45,6 +45,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 docker compose up -d --build
 docker compose logs -f collector loader
 
+# Flink 잡 제출(JobManager 재시작 후에도 필요). 웹 UI는 http://localhost:8081
+docker compose up flink-submit
+
+# 판단 규칙 시험 (data/raw가 있으면 실제 기록으로도 시험)
+python -m unittest tests.test_trip_logic
+
 # 로컬 가상환경
 uv sync
 
@@ -75,7 +81,9 @@ python collector/backfill_congestion.py --start 2026-10-28 --end 2026-11-01 --li
 - `compose.yaml`: Kafka(KRaft 단일 노드), PostgreSQL, Grafana, 수집기, 적재기. 포트는 `127.0.0.1`에만 연다. 컨테이너 안에서 Kafka 주소는 `kafka:19092`, PC에서는 `localhost:9092`.
 - 수집기는 `KAFKA_BOOTSTRAP`이 있으면 원본을 `bus.raw.location`, `bus.raw.arrival` 토픽에도 보낸다. `--daily`는 종료하지 않고 매일 같은 시간대를 수집한다. 키는 환경 변수 `DATA_GO_KR_KEY`가 우선이다.
 - `pipeline/load_postgres.py`: Kafka를 읽어 `db/init.sql`의 `raw_response`, `bus_location`, `bus_arrival`에 적재한다. 같은 메시지를 다시 읽어도 결과가 같다.
-- 구성을 고른 이유는 `docs/decisions/0002-pipeline-stack.md`. 처리 엔진과 조회 API는 아직 없다.
+- `flink/jobs/trip_events.py`: `bus.raw.location`을 읽어 차량별 편 시작·정류장 통과·사라짐·재등장 이벤트를 `bus.trip.events`로 낸다. 판단 규칙은 Flink에 의존하지 않는 `pipeline/trip_logic.py`에 있고, `trip_logic.replay()`로 같은 결과를 오프라인에서 낼 수 있다. 결과는 적재기가 `trip_event` 테이블(`db/002_trip_event.sql`)에 넣는다.
+- 사라짐 이벤트에는 수집기가 멈춘 구간도 섞인다. 분석할 때 `raw_response`로 수집 여부를 확인한다.
+- 구성과 버전을 고른 이유는 `docs/decisions/0002`~`0004`. 조회 API는 아직 없다.
 
 ## 3103번 식별자
 
