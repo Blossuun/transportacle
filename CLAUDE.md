@@ -38,9 +38,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 명령
 
-표준 라이브러리만 사용하므로 설치할 패키지가 없다. 빌드, 린트, 테스트 설정은 아직 없다.
+의존성은 `uv`(`pyproject.toml`, `uv.lock`)로 관리한다. 수집기와 분석 스크립트는 표준 라이브러리만으로도 돌고, Kafka·PostgreSQL 연결에만 패키지가 필요하다. 린트와 테스트 설정은 아직 없다.
 
 ```powershell
+# 파이프라인 전체 (Kafka, PostgreSQL, Grafana, 수집기, 적재기). Grafana는 http://localhost:3000
+docker compose up -d --build
+docker compose logs -f collector loader
+
+# 로컬 가상환경
+uv sync
+
 # 실시간 수집: 당일 16:00~22:00, 60초 간격. 시작 전이면 기다리고 종료 시각이 지났으면 바로 끝난다
 python collector/collect.py --tag 준법투쟁
 
@@ -65,7 +72,10 @@ python collector/backfill_congestion.py --start 2026-10-28 --end 2026-11-01 --li
 - `data/gg_seat_history/`: 경기데이터드림 2026년 1~10월 원본 zip과 3103번 추출본. `3103.csv`는 카드태그 시각과 잔여좌석, `operation_3103/`은 편별 정류장 도착·출발 시각(CP949). 운행사원ID와 차량번호가 있으므로 공개하거나 분석에 쓰지 않는다.
 - `data/calendar/holidays.json`, `data/weather/asos_119_2026.json`: 공휴일과 수원 시간별 날씨.
 
-Kafka 등 스트리밍 스택은 아직 없다. 수집 값이 쓸 만한지 확인한 뒤 붙인다.
+- `compose.yaml`: Kafka(KRaft 단일 노드), PostgreSQL, Grafana, 수집기, 적재기. 포트는 `127.0.0.1`에만 연다. 컨테이너 안에서 Kafka 주소는 `kafka:19092`, PC에서는 `localhost:9092`.
+- 수집기는 `KAFKA_BOOTSTRAP`이 있으면 원본을 `bus.raw.location`, `bus.raw.arrival` 토픽에도 보낸다. `--daily`는 종료하지 않고 매일 같은 시간대를 수집한다. 키는 환경 변수 `DATA_GO_KR_KEY`가 우선이다.
+- `pipeline/load_postgres.py`: Kafka를 읽어 `db/init.sql`의 `raw_response`, `bus_location`, `bus_arrival`에 적재한다. 같은 메시지를 다시 읽어도 결과가 같다.
+- 구성을 고른 이유는 `docs/decisions/0002-pipeline-stack.md`. 처리 엔진과 조회 API는 아직 없다.
 
 ## 3103번 식별자
 
