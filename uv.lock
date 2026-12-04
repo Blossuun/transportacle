@@ -126,8 +126,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "confluent-kafka", specifier = ">=2.6" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "confluent-kafka", specifier = ">=2.16" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
 ]
 
 [[package]]

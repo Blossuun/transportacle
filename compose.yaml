@@ -1,5 +1,7 @@
 name: transportacle
 
+# 이미지 버전 선택 근거: docs/decisions/0004-component-versions.md
+
 x-app: &app
   build: .
   restart: unless-stopped
@@ -10,9 +12,27 @@ x-app: &app
     - ./data:/app/data
     - ./logs:/app/logs
 
+x-flink: &flink
+  build:
+    context: .
+    dockerfile: flink/Dockerfile
+  image: transportacle-flink:2.3.0
+  volumes:
+    - flink-checkpoints:/opt/flink/checkpoints
+
+x-flink-conf: &flink-conf |
+  jobmanager.rpc.address: flink-jobmanager
+  jobmanager.memory.process.size: 1024m
+  taskmanager.memory.process.size: 1600m
+  taskmanager.numberOfTaskSlots: 1
+  execution.checkpointing.interval: 60s
+  execution.checkpointing.dir: file:///opt/flink/checkpoints
+  python.executable: /opt/pyflink/bin/python
+  python.client.executable: /opt/pyflink/bin/python
+
 services:
   kafka:
-    image: apache/kafka:3.9.0
+    image: apache/kafka:4.3.2
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
@@ -41,7 +61,7 @@ services:
       retries: 12
 
   postgres:
-    image: postgres:16
+    image: postgres:18.7
     restart: unless-stopped
     environment:
       POSTGRES_DB: transportacle
@@ -50,8 +70,10 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # PostgreSQL 18부터 이미지의 데이터 경로가 버전별 하위 폴더로 바뀌어 상위 폴더에 마운트한다.
+      - postgres-data:/var/lib/postgresql
       - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./db/002_trip_event.sql:/docker-entrypoint-initdb.d/02-trip_event.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U transportacle -d transportacle"]
       interval: 5s
@@ -59,7 +81,7 @@ services:
       retries: 12
 
   grafana:
-    image: grafana/grafana-oss:11.4.0
+    image: grafana/grafana:13.3.2
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
@@ -92,7 +114,42 @@ services:
       postgres:
         condition: service_healthy
 
+  flink-jobmanager:
+    <<: *flink
+    restart: unless-stopped
+    command: jobmanager
+    environment:
+      FLINK_PROPERTIES: *flink-conf
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  flink-taskmanager:
+    <<: *flink
+    restart: unless-stopped
+    command: taskmanager
+    environment:
+      FLINK_PROPERTIES: *flink-conf
+    depends_on:
+      - flink-jobmanager
+
+  # 잡 제출은 한 번만 한다. JobManager가 재시작되면 다시 실행해야 한다: docker compose up flink-submit
+  flink-submit:
+    <<: *flink
+    restart: "no"
+    command: >
+      flink run -m flink-jobmanager:8081 -d
+      -py /opt/job/jobs/trip_events.py -pyfs /opt/job/pipeline
+    environment:
+      FLINK_PROPERTIES: *flink-conf
+      KAFKA_BOOTSTRAP: kafka:19092
+    depends_on:
+      kafka:
+        condition: service_healthy
+      flink-taskmanager:
+        condition: service_started
+
 volumes:
   kafka-data:
   postgres-data:
   grafana-data:
+  flink-checkpoints:
