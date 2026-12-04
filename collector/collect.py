@@ -86,6 +86,8 @@ def show_progress(name, done, total, left, note=""):
 
 
 def load_key():
+    if os.environ.get("DATA_GO_KR_KEY"):
+        return urllib.parse.unquote(os.environ["DATA_GO_KR_KEY"].strip().strip("\"'"))
     for line in (ROOT / ".env").read_text(encoding="utf-8-sig").splitlines():
         name, _, value = line.partition("=")
         if name.strip() == "DATA_GO_KR_KEY" and value.strip():
@@ -133,13 +135,45 @@ def result_code(record):
         return None
 
 
-def collect_once(key, out_dir, tag):
+def make_publisher(log):
+    """KAFKA_BOOTSTRAP가 있으면 원본 응답을 bus.raw.<api> 토픽에도 보낸다. 없으면 파일에만 쓴다."""
+    bootstrap = os.environ.get("KAFKA_BOOTSTRAP")
+    if not bootstrap:
+        return None
+    from confluent_kafka import Producer
+
+    producer = Producer({"bootstrap.servers": bootstrap, "acks": "all", "enable.idempotence": True})
+
+    def delivered(error, message):
+        if error is not None:
+            log.error("kafka_delivery_failed", extra={"data": {"topic": message.topic(), "error": str(error)}})
+
+    def publish(record):
+        producer.produce(
+            f"bus.raw.{record['api']}",
+            key=TARGETS_BY_API[record["api"]],
+            value=json.dumps(record, ensure_ascii=False).encode("utf-8"),
+            on_delivery=delivered,
+        )
+        producer.poll(0)
+
+    publish.flush = lambda: producer.flush(10)
+    log.info("kafka_connected", extra={"data": {"bootstrap": bootstrap}})
+    return publish
+
+
+TARGETS_BY_API = {api: next(iter(params.values())) for api, _, params in TARGETS}
+
+
+def collect_once(key, out_dir, tag, publish=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     records = []
     for api, path, params in TARGETS:
         record = fetch(key, api, path, params, tag)
         with open(out_dir / f"{record['requested_at'][:10]}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        if publish:
+            publish(record)
         records.append(record)
     return records
 
@@ -157,24 +191,39 @@ def main():
     parser.add_argument("--tag", default="")
     parser.add_argument("--out", type=Path, default=ROOT / "data" / "raw")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--daily", action="store_true", help="종료하지 않고 매일 같은 시간대를 수집한다")
     args = parser.parse_args()
 
     log = get_logger("collect")
     key = load_key()
+    publish = make_publisher(log)
     if args.once:
         log.info("once", extra={"data": {"tag": args.tag, "out": args.out}})
-        for record in collect_once(key, args.out, args.tag):
+        for record in collect_once(key, args.out, args.tag, publish):
             print(
                 record["requested_at"][11:19], record["api"], "status", record["status"],
                 "resultCode", result_code(record), record["error"] or "", flush=True,
             )
+        if publish:
+            publish.flush()
         return
 
-    now = datetime.now(KST)
-    start, end = at_time(now, args.start), at_time(now, args.end)
-    if now >= end:
-        log.warning("missed_window", extra={"data": {"start": start, "end": end}})
-        sys.exit(f"오늘 수집 시간({args.start}~{args.end})이 지났습니다.")
+    while True:
+        now = datetime.now(KST)
+        start, end = at_time(now, args.start), at_time(now, args.end)
+        if now >= end:
+            if not args.daily:
+                log.warning("missed_window", extra={"data": {"start": start, "end": end}})
+                sys.exit(f"오늘 수집 시간({args.start}~{args.end})이 지났습니다.")
+            start, end = start + timedelta(days=1), end + timedelta(days=1)
+        run_window(key, args, log, start, end, publish)
+        if publish:
+            publish.flush()
+        if not args.daily:
+            return
+
+
+def run_window(key, args, log, start, end, publish):
     print(f"{start:%Y-%m-%d %H:%M}~{end:%H:%M} 수집, {args.interval}초 간격", flush=True)
 
     total = -(-int((end - start).total_seconds()) // args.interval)
@@ -197,7 +246,7 @@ def main():
             continue
         if now >= end:
             break
-        records = collect_once(key, args.out, args.tag)
+        records = collect_once(key, args.out, args.tag, publish)
         collected += 1
         for r in records:
             code = result_code(r)

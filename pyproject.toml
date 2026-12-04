@@ -1,0 +1,12 @@
+[project]
+name = "transportacle"
+version = "0.1.0"
+description = "3103번 광역버스 탑승 가능성 예측과 수집 파이프라인"
+requires-python = ">=3.12"
+dependencies = [
+    "confluent-kafka>=2.6",
+    "psycopg[binary]>=3.2",
+]
+
+[tool.uv]
+package = false

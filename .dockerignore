@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+data/
+logs/
+.git/
+.claude/
+.venv/
+**/__pycache__/
+docs/
+analysis/

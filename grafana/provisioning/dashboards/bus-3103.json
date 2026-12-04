@@ -1,0 +1,71 @@
+{
+  "uid": "bus-3103",
+  "title": "3103번 실시간 수집",
+  "timezone": "Asia/Seoul",
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "차량별 빈자리",
+      "gridPos": { "x": 0, "y": 0, "w": 16, "h": 9 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "transportacle-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT requested_at AS time, veh_id::text AS metric, remain_seat AS value FROM bus_location WHERE $__timeFilter(requested_at) AND remain_seat >= 0 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "마지막 수집",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 4 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "transportacle-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT max(requested_at) AS \"마지막 요청\" FROM raw_response"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "dateTimeAsIso" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "실패 응답 (선택 기간)",
+      "gridPos": { "x": 16, "y": 4, "w": 8, "h": 5 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "transportacle-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE result_code IS NULL OR result_code NOT IN (0, 4)) AS \"실패\", count(*) AS \"전체\" FROM raw_response WHERE $__timeFilter(requested_at)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "제2테크노밸리 도착 예측",
+      "gridPos": { "x": 0, "y": 9, "w": 24, "h": 8 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "transportacle-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT requested_at AS \"요청\", flag, predict_time_sec1 AS \"첫 차 남은 초\", remain_seat1 AS \"첫 차 빈자리\", predict_time_sec2 AS \"둘째 차 남은 초\" FROM bus_arrival WHERE $__timeFilter(requested_at) ORDER BY 1 DESC LIMIT 60"
+        }
+      ]
+    }
+  ]
+}
