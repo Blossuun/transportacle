@@ -1,0 +1,134 @@
+"""차량별 위치 관측으로 편 시작, 정류장 통과, 사라짐·재등장 이벤트를 만든다.
+
+Flink 잡(flink/jobs/trip_events.py)과 오프라인 재생(replay)이 같은 규칙을 쓰도록 Flink에 의존하지 않는다.
+상태는 JSON으로 저장할 수 있는 dict다. 시각은 수집기의 요청 시각(밀리초)을 이벤트 시간으로 쓴다.
+"""
+import json
+from datetime import datetime
+
+ROUTE_ID = 216000107
+LOST_AFTER_MS = 5 * 60 * 1000
+WATERMARK_DELAY_MS = 30 * 1000
+NEW_TRIP_DROP = 2
+TICK = "__tick__"
+
+
+def to_ms(iso):
+    return int(datetime.fromisoformat(iso).timestamp() * 1000)
+
+
+def _as_list(value):
+    if not value:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def observations(record):
+    """위치 API 원본 레코드 하나에서 차량별 관측을 뽑는다. 버스가 없어도 시간 진행용 tick을 하나 낸다."""
+    if record.get("api") != "location":
+        return []
+    event_ms = to_ms(record["requested_at"])
+    result = [{"veh_id": TICK, "event_ms": event_ms}]
+    try:
+        body = json.loads(record["body"]) if record.get("body") else {}
+    except ValueError:
+        return result
+    message = (body.get("response") or {}).get("msgBody") or {}
+    for bus in _as_list(message.get("busLocationList")):
+        veh_id, seq = _int(bus.get("vehId")), _int(bus.get("stationSeq"))
+        if _int(bus.get("routeId")) != ROUTE_ID or veh_id is None or seq is None:
+            continue
+        result.append({
+            "veh_id": str(veh_id),
+            "event_ms": event_ms,
+            "station_seq": seq,
+            "station_id": _int(bus.get("stationId")),
+            "remain_seat": _int(bus.get("remainSeatCnt")),
+            "state_cd": _int(bus.get("stateCd")),
+        })
+    return result
+
+
+def _event(kind, veh_id, event_ms, trip_no, seq, **extra):
+    return {
+        "event_id": f"{veh_id}:{kind}:{event_ms}:{seq}",
+        "event_type": kind,
+        "veh_id": veh_id,
+        "event_ms": event_ms,
+        "trip_no": trip_no,
+        "station_seq": seq,
+        **extra,
+    }
+
+
+def step(state, obs):
+    """관측 하나를 반영한다. (새 상태, 이벤트 목록, 사라짐 확인 타이머 시각)을 돌려준다."""
+    veh, now, seq = obs["veh_id"], obs["event_ms"], obs["station_seq"]
+    events = []
+    if state is None:
+        state = {"trip_no": 1, "seq": seq}
+        events.append(_event("trip_start", veh, now, 1, seq, station_id=obs["station_id"],
+                             remain_seat=obs["remain_seat"], partial=seq > 1))
+    else:
+        gap = now - state["ms"]
+        # 타이머보다 다음 관측이 먼저 처리돼도(기록 재생 등) 결과가 같도록 공백으로도 사라짐을 판정한다.
+        if not state.get("lost") and gap >= LOST_AFTER_MS:
+            state, lost = on_timer(state, veh, state["ms"] + LOST_AFTER_MS)
+            events += lost
+        if state.get("lost"):
+            events.append(_event("reappeared", veh, now, state["trip_no"], seq,
+                                 gap_ms=gap, previous_seq=state["seq"]))
+        if seq <= state["seq"] - NEW_TRIP_DROP:
+            events.append(_event("trip_end", veh, state["ms"], state["trip_no"], state["seq"]))
+            state["trip_no"] += 1
+            events.append(_event("trip_start", veh, now, state["trip_no"], seq, station_id=obs["station_id"],
+                                 remain_seat=obs["remain_seat"], partial=seq > 1))
+            state["seq"] = seq
+        elif seq > state["seq"]:
+            span = seq - state["seq"]
+            for i, passed in enumerate(range(state["seq"] + 1, seq + 1), start=1):
+                observed = passed == seq
+                at = now if observed else state["ms"] + gap * i // span
+                events.append(_event("stop_passed", veh, at, state["trip_no"], passed,
+                                     station_id=obs["station_id"] if observed else None,
+                                     remain_seat=obs["remain_seat"] if observed else None,
+                                     estimated=not observed))
+            state["seq"] = seq
+        # 순번이 1만 줄면 위치 오차로 보고 이전 순번을 유지한다.
+    state["ms"], state["lost"] = now, False
+    return state, events, now + LOST_AFTER_MS
+
+
+def on_timer(state, veh_id, timer_ms):
+    """타이머가 울렸을 때 그 뒤로 관측이 없었으면 사라짐 이벤트를 낸다. 이벤트 시각은 마지막 관측 시각이다."""
+    if not state or state.get("lost") or state["ms"] + LOST_AFTER_MS > timer_ms:
+        return state, []
+    state["lost"] = True
+    return state, [_event("lost", veh_id, state["ms"], state["trip_no"], state["seq"])]
+
+
+def replay(records):
+    """Flink와 같은 이벤트 시간 규칙으로 원본 레코드를 처리한다. 검증과 시험용이다."""
+    states, timers, events = {}, {}, []
+    max_ms = None
+    for record in sorted(records, key=lambda r: r["requested_at"]):
+        for obs in observations(record):
+            max_ms = obs["event_ms"] if max_ms is None else max(max_ms, obs["event_ms"])
+            if obs["veh_id"] != TICK:
+                states[obs["veh_id"]], new, timer = step(states.get(obs["veh_id"]), obs)
+                events += new
+                timers.setdefault(obs["veh_id"], set()).add(timer)
+        watermark = max_ms - WATERMARK_DELAY_MS - 1
+        for veh, due in timers.items():
+            for timer in sorted(t for t in due if t <= watermark):
+                due.discard(timer)
+                states[veh], new = on_timer(states[veh], veh, timer)
+                events += new
+    return events

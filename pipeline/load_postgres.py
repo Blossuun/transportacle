@@ -2,13 +2,16 @@
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "collector"))
 from collect import get_logger, result_code, run_logged  # noqa: E402
 
 ROUTE_ID = 216000107
-TOPICS = ["bus.raw.location", "bus.raw.arrival"]
+TRIP_TOPIC = "bus.trip.events"
+TOPICS = ["bus.raw.location", "bus.raw.arrival", TRIP_TOPIC]
+TRIP_COLUMNS = ("station_id", "remain_seat", "estimated", "partial")
 BATCH = 100
 
 
@@ -77,6 +80,23 @@ def parse(record):
     return raw, locations, arrivals
 
 
+def parse_trip_event(event):
+    """Flink 이벤트 하나를 trip_event 행으로 바꾼다."""
+    known = {"event_id", "event_type", "veh_id", "event_ms", "trip_no", "station_seq", "gap_ms", *TRIP_COLUMNS}
+    gap = event.get("gap_ms")
+    return {
+        "event_id": event["event_id"],
+        "event_type": event["event_type"],
+        "veh_id": int(event["veh_id"]),
+        "event_time": datetime.fromtimestamp(event["event_ms"] / 1000, timezone.utc).isoformat(),
+        "trip_no": event.get("trip_no"),
+        "station_seq": event.get("station_seq"),
+        **{c: event.get(c) for c in TRIP_COLUMNS},
+        "gap_seconds": None if gap is None else gap // 1000,
+        "detail": json.dumps({k: v for k, v in event.items() if k not in known}, ensure_ascii=False),
+    }
+
+
 def upsert(cursor, table, rows, keys):
     if not rows:
         return
@@ -89,19 +109,21 @@ def upsert(cursor, table, rows, keys):
     )
 
 
-def store(connection, records):
+def store(connection, records, trip_events=()):
     raws, locations, arrivals = [], [], []
     for record in records:
         raw, location, arrival = parse(record)
         raws.append(raw)
         locations += location
         arrivals += arrival
+    trips = [parse_trip_event(e) for e in trip_events]
     with connection.cursor() as cursor:
         upsert(cursor, "raw_response", raws, ["api", "requested_at"])
         upsert(cursor, "bus_location", locations, ["requested_at", "veh_id"])
         upsert(cursor, "bus_arrival", arrivals, ["requested_at", "station_id", "route_id"])
+        upsert(cursor, "trip_event", trips, ["event_id"])
     connection.commit()
-    return len(raws), len(locations), len(arrivals)
+    return len(raws), len(locations), len(arrivals), len(trips)
 
 
 def main():
@@ -114,23 +136,26 @@ def main():
         "group.id": "postgres-loader",
         "auto.offset.reset": "earliest",
         "enable.auto.commit": False,
+        # bus.trip.events는 Flink가 처음 쓸 때 생기므로 새 토픽을 빨리 알아채도록 짧게 둔다.
+        "topic.metadata.refresh.interval.ms": 30000,
     })
     consumer.subscribe(TOPICS)
     log.info("started", extra={"data": {"topics": TOPICS}})
     with psycopg.connect(os.environ["POSTGRES_DSN"]) as connection:
         while True:
             messages = consumer.consume(BATCH, timeout=5)
-            records = []
+            records, trip_events = [], []
             for message in messages:
                 if message.error():
                     log.warning("kafka_message_error", extra={"data": {"error": str(message.error())}})
                     continue
-                records.append(json.loads(message.value()))
-            if not records:
+                target = trip_events if message.topic() == TRIP_TOPIC else records
+                target.append(json.loads(message.value()))
+            if not records and not trip_events:
                 continue
-            counts = store(connection, records)
+            counts = store(connection, records, trip_events)
             consumer.commit(asynchronous=False)
-            log.info("loaded", extra={"data": dict(zip(("raw", "location", "arrival"), counts))})
+            log.info("loaded", extra={"data": dict(zip(("raw", "location", "arrival", "trip"), counts))})
 
 
 if __name__ == "__main__":
