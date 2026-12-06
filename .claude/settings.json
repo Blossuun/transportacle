@@ -1,7 +1,30 @@
 {
+  "agent": "orchestrator",
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+  },
   "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(uv sync)",
+      "Bash(python -m unittest:*)",
+      "Bash(uv run python -m unittest:*)",
+      "Bash(python .claude/skills/check-collection/scripts/check.py:*)",
+      "Bash(uv run tools/build_catalog.py)",
+      "Bash(docker compose ps:*)",
+      "Bash(docker compose logs:*)",
+      "Bash(uv run tools/run_times.py)",
+      "Bash(uv run --group model models/:*)",
+      "Bash(uv run analysis/:*)",
+      "Bash(uv run pipeline/:*)"
+    ],
     "deny": [
-      "Read(./.env)"
+      "Read(./.env)",
+      "Bash(cat .env)",
+      "Bash(type .env)",
+      "Bash(Get-Content .env)"
     ]
   },
   "hooks": {
