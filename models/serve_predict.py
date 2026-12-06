@@ -1,0 +1,340 @@
+"""실시간 예측 함수 (TASKS 5-3a-3, 설계 docs/design/0002-live-prediction-serving.md).
+
+    uv run --group model models/serve_predict.py data/raw/2026-12-03.jsonl --from 23:00 --to 23:59
+
+raw 파일의 위치 응답을 시간순으로 읽어 편 상태를 만들고, 편마다 화랑공원남편(목표 정류장) 도착 때
+빈자리 1석 이하 확률을 낸다. 편당 한 행(처음으로 ETA 45분 이하이고 예측 가능해진 응답의 수신 시각).
+- p_raw: M2 원시 확률, p_cal: 서빙 초기 재보정(seed 21일) 적용 값. 합격은 p_cal로 본다.
+- 입력 처리·라벨·제외 사유는 설계 0002의 "입력 처리 규정", "라벨 규칙", "선택 6"을 따른다.
+- 결과는 data/lake/gold/model_compare/serve_*.json에 저장하고 logs/runs에 남는다.
+"""
+import argparse
+import json
+import sys
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, time as dtime
+from pathlib import Path
+
+import duckdb
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from sklearn.isotonic import IsotonicRegression
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "pipeline"))
+import feature_rules as fr  # noqa: E402
+import recalibrate  # noqa: E402  재보정 조건 키(condition)와 최소 행 수(MIN_ROWS)
+from trip_logic import NEW_TRIP_DROP, ROUTE_ID  # noqa: E402  편 분할 규칙(같은 상수)
+
+MODEL_DIR = ROOT / "data/lake/gold/model/m2"
+CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
+OUT = ROOT / "data/lake/gold/model_compare"
+FIRST_STOP_IDS = (216000053, 216000670)  # 학습 편 시작 정류장(설계 0002, 확인됨)
+TARGET = fr.TARGET_STOP_INDEX
+TARGET_ID = fr.TARGET_STOP_ID
+MIN_ETA, MAX_ETA = 5, 45
+ROUTE = int(ROUTE_ID)
+
+
+class Bundle:
+    """서빙에 필요한 산출물을 한 번만 읽는다."""
+
+    def __init__(self):
+        self.meta = json.loads((MODEL_DIR / "meta.json").read_text(encoding="utf-8"))
+        self.cols = self.meta["features"]
+        self.cats = self.meta["categorical"]
+        self.model = lgb.Booster(model_file=str(MODEL_DIR / "model.txt"))
+        self.g = json.loads((MODEL_DIR / "encodings.json").read_text(encoding="utf-8"))["prior"]
+        self.te = {}
+        for name, keys in fr.TE_KEYS.items():
+            cols = [k.strip() for k in keys.split(",")]
+            df = pd.read_parquet(MODEL_DIR / f"{name}.parquet")
+            self.te[name] = {tuple(k): (int(n), float(p)) for *k, n, p in
+                             zip(*[df[c] for c in cols], df["n"], df["pos"])}
+        cap = pd.read_parquet(MODEL_DIR / "cap.parquet")
+        self.cap = dict(zip(cap.vehicle_key.astype(int), cap.cap.astype(float)))
+        eta = pd.read_parquet(MODEL_DIR / "eta.parquet")
+        self.eta = {(int(s), str(t)): float(m) for s, t, m in zip(eta.stop_index, eta.slot, eta.eta_min)}
+        cal = duckdb.sql(f"SELECT * FROM read_parquet('{CALENDAR}')").df()
+        cal["date"] = pd.to_datetime(cal["date"]).dt.date
+        self.cal = {r["date"]: r for r in cal.to_dict("records")}
+        self.weather = {tm: (rn, ta, snow) for tm, rn, ta, snow in fr.load_weather()}
+        con = duckdb.connect()
+        self.stop_map = {sid: idx for (rid, sid), idx in fr.stop_index_of(con).items() if rid == ROUTE}
+        seed = pd.read_parquet(MODEL_DIR / "recalib_seed.parquet")
+        self.seed = seed
+        self._iso = {}
+
+    def recal(self, cond):
+        """서빙 초기 재보정: 같은 조건 행이 MIN_ROWS 이상이면 조건별, 아니면 seed 전체(설계 0002 선택 5)."""
+        if cond not in self._iso:
+            same = self.seed[self.seed.cond == cond]
+            src = same if len(same) >= recalibrate.MIN_ROWS else self.seed
+            self._iso[cond] = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(src.p, src.y)
+        return self._iso[cond]
+
+
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _na(v):
+    return v is None or (isinstance(v, float) and np.isnan(v))
+
+
+def _num(v):
+    return np.nan if _na(v) else float(v)
+
+
+def responses(lines, t_from=None, t_to=None):
+    """raw 줄 -> (KST 수신 시각, 노선 버스 목록) 시간순. 입력 처리 규정 1~5. 버린 줄 수를 센다."""
+    stats = Counter()
+    out = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            stats["파싱 실패"] += 1
+            continue
+        if not isinstance(r, dict) or r.get("api") != "location":
+            stats["위치 아님"] += 1
+            continue
+        if r.get("status") != 200 or not r.get("body"):
+            stats["상태 200 아님 또는 본문 없음"] += 1
+            continue
+        try:
+            msg = (json.loads(r["body"]).get("response") or {}).get("msgBody") or {}
+        except (ValueError, AttributeError):
+            stats["본문 파싱 실패"] += 1
+            continue
+        if msg.get("busLocationList") is None:
+            stats["버스 목록 없음(버스 0대, 상태 갱신 안 함)"] += 1
+            continue
+        try:
+            t = datetime.fromisoformat(r["requested_at"]).astimezone(fr.KST)
+        except (KeyError, TypeError, ValueError):
+            stats["수신 시각 없음"] += 1
+            continue
+        if (t_from and t.time() < t_from) or (t_to and t.time() > t_to):
+            stats["시간 범위 밖"] += 1
+            continue
+        bl = msg["busLocationList"]
+        bl = [bl] if isinstance(bl, dict) else (bl if isinstance(bl, list) else [])
+        buses = [b for b in bl if isinstance(b, dict) and _int(b.get("routeId")) == ROUTE]
+        stats["버스 목록 응답"] += 1
+        out.append((t, buses))
+    out.sort(key=lambda x: x[0])
+    return out, stats
+
+
+@dataclass
+class Trip:
+    veh: int
+    no: int
+    seq: int
+    start: datetime | None = None
+    obs: dict = field(default_factory=dict)   # 정류장 index -> 관측한 stationSeq
+    seat: dict = field(default_factory=dict)  # 정류장 index -> 머문 동안 마지막 remainSeatCnt
+    target_seen: bool = False
+    passed: bool = False
+    pred: dict | None = None
+    reason: str = "관측 없음"
+
+
+class Replay:
+    def __init__(self, bundle):
+        self.b = bundle
+        self.cur = {}
+        self.trips = []
+
+    def _finish(self, trip):
+        self.trips.append(trip)
+
+    def feed(self, t, buses):
+        touched = {}
+        for bus in buses:
+            veh, seq = _int(bus.get("vehId")), _int(bus.get("stationSeq"))
+            if veh is None or seq is None:
+                continue
+            sid, remain = _int(bus.get("stationId")), _int(bus.get("remainSeatCnt"))
+            trip = self.cur.get(veh)
+            if trip is None or seq <= trip.seq - NEW_TRIP_DROP:
+                if trip is not None:
+                    self._finish(trip)
+                trip = Trip(veh, 1 if trip is None else trip.no + 1, seq)
+                self.cur[veh] = trip
+            elif seq > trip.seq:
+                trip.seq = seq
+            idx = self.b.stop_map.get(sid) if sid is not None else None
+            if idx is not None:
+                trip.obs[idx] = seq
+                if remain is not None:
+                    trip.seat[idx] = remain
+                trip.target_seen |= idx == TARGET
+                trip.passed |= idx >= TARGET
+            if trip.start is None and sid in FIRST_STOP_IDS:
+                trip.start = t
+            touched[veh] = (trip, idx)
+        rows = []
+        for veh, (trip, idx) in touched.items():
+            if trip.pred is None:
+                reason, feats = self._evaluate(trip, t, idx, veh)
+                trip.reason = reason or "예측"
+                if feats is not None:
+                    trip.pred = {**feats, "pred_at": t}
+                    rows.append(trip)
+        return rows
+
+    def _evaluate(self, trip, t, idx, veh):
+        b = self.b
+        if trip.start is None:
+            return "편 첫 정류장 미관측", None
+        if idx is None:
+            return "현재 정류장 미매핑", None
+        if trip.passed:
+            return "목표 정류장 통과", None
+        known = [(i, trip.seat[i]) for i, s in trip.obs.items() if s < trip.seq and i < TARGET and i in trip.seat]
+        if not known:
+            return "확정 정류장 없음", None
+        last_i, seat_lead = max(known)
+        rem_lead = TARGET - last_i - 1
+        if veh not in b.cap:
+            return "cap 없음", None
+        eta = b.eta.get((idx, fr.slot_of(t)))
+        if eta is None:
+            return "ETA 키 없음", None
+        if eta > MAX_ETA:
+            return "ETA 45분 초과", None
+        day = trip.start.date()
+        cal = b.cal.get(day)
+        if cal is None:
+            return "달력 행 없음", None
+        slot = fr.slot_of(trip.start)
+        dtype = fr.dtype_of(bool(cal["is_offday"]), int(cal["dow"]), bool(cal["is_holiday"]))
+        univ_state = cal["univ_state"]
+        days_before = cal["days_before_long_break"]
+        days_after = cal["days_after_long_break"]
+        ev_transit = bool(cal["ev_bus_strike"] or cal["ev_subway_disruption"] or cal["ev_rail_disruption"])
+        rain, temp, snow = b.weather.get(fr.weather_hour_key(t), (0.0, None, 0.0))
+        feats = {
+            "start_min": float(fr.start_min_of(trip.start)), "stop_index": float(TARGET),
+            "univ_week": _num(cal["univ_week"]), "is_bridge": float(cal["is_bridge"]),
+            "is_labor_day": float(cal["is_labor_day"]), "is_year_end": float(cal["is_year_end"]),
+            "days_before_break": float(fr.BREAK_DEFAULT if _na(days_before) else days_before),
+            "days_after_break": float(fr.BREAK_DEFAULT if _na(days_after) else days_after),
+            "ev_transit": float(ev_transit), "ev_snow": float(cal["ev_snow"]),
+            "rain_mm": float(rain), "temp_c": np.nan if temp is None else float(temp), "snow_cm": float(snow),
+            "cap": float(b.cap[veh]), "seat_lead": float(seat_lead), "rem_lead": float(rem_lead),
+            "lead_min": float(max(MIN_ETA, eta)), "dtype": dtype, "univ_state": univ_state,
+        }
+        keys = {"te_l0": (ROUTE, TARGET_ID), "te_b0": (ROUTE, TARGET_ID, slot),
+                "te_b1": (ROUTE, TARGET_ID, slot, dtype), "te_stop": (TARGET_ID, slot)}
+        for name, key in keys.items():
+            n, pos = b.te[name].get(key, (0, 0.0))
+            feats[name] = fr.te_value(pos, n, b.g)
+            feats[name + "_n"] = float(n)
+        return None, feats
+
+
+def _model_frame(X, b):
+    """학습과 같은 열 순서(meta.json features)와 범주 목록으로 맞춘다."""
+    X = X[b.cols].copy()
+    for c, cats in b.cats.items():
+        X[c] = pd.Categorical(X[c], categories=cats)
+    return X
+
+
+def label_of(trip):
+    """라벨: 목표 정류장 도착 시 seat_before(목표 앞 마지막 값) <= 1. 도착 전이거나 값이 없으면 None."""
+    if not trip.target_seen:
+        return None
+    before = [(i, s) for i, s in trip.seat.items() if i < TARGET]
+    if not before:
+        return None
+    return int(max(before)[1] <= 1)
+
+
+def brier(p, y):
+    p, y = np.asarray(p, dtype=float), np.asarray(y, dtype=float)
+    return round(float(np.mean((p - y) ** 2)), 5) if len(p) else None
+
+
+def serve(lines, t_from=None, t_to=None, bundle=None):
+    b = bundle or Bundle()
+    recs, stats = responses(lines, t_from, t_to)
+    rep = Replay(b)
+    pred_trips = []
+    for t, buses in recs:
+        pred_trips += rep.feed(t, buses)
+    for trip in list(rep.cur.values()):
+        rep._finish(trip)
+    rep.cur = {}
+    rows = []
+    if pred_trips:
+        X = pd.DataFrame([t.pred for t in pred_trips])
+        p_raw = b.model.predict(_model_frame(X, b))
+        conds = recalibrate.condition(X).to_numpy()
+        p_cal = np.array([b.recal(c).predict([p])[0] for c, p in zip(conds, p_raw)])
+        for trip, pr, pc, c in zip(pred_trips, p_raw, p_cal, conds):
+            f = trip.pred
+            rows.append({"veh": trip.veh, "trip_no": trip.no, "trip_start": trip.start.isoformat(),
+                         "pred_at": f["pred_at"].isoformat(), "lead_min": f["lead_min"],
+                         "p_raw": round(float(pr), 6), "p_cal": round(float(pc), 6),
+                         "te_b1": round(f["te_b1"], 6), "cond": str(c), "y": label_of(trip)})
+    assert len({(r["veh"], r["trip_no"]) for r in rows}) == len(rows), "편당 한 행이 아님"
+    assert all(0 <= r["p_raw"] <= 1 and 0 <= r["p_cal"] <= 1 for r in rows), "확률이 0~1 밖"
+    labeled = [r for r in rows if r["y"] is not None]
+    reasons = Counter(t.reason for t in rep.trips if t.pred is None)
+    summary = {
+        "입력 줄 제외": dict(stats),
+        "편 수(관측)": len(rep.trips),
+        "편 시작 확인": sum(t.start is not None for t in rep.trips),
+        "예측 편 수(편당 1행)": len(rows),
+        "라벨 있는 예측 편 수": len(labeled),
+        "정답 없는 예측 편 수": len(rows) - len(labeled),
+        "Brier(p_cal)": brier([r["p_cal"] for r in labeled], [r["y"] for r in labeled]),
+        "Brier(p_raw, 참고)": brier([r["p_raw"] for r in labeled], [r["y"] for r in labeled]),
+        "Brier(te_b1, 기준선)": brier([r["te_b1"] for r in labeled], [r["y"] for r in labeled]),
+        "제외 사유(예측 안 된 편, 마지막 판정)": dict(reasons),
+    }
+    if len(labeled) < 10:
+        verdict = "보류(라벨 있는 편 10 미만)"
+    else:
+        verdict = "합격" if summary["Brier(p_cal)"] < summary["Brier(te_b1, 기준선)"] else "불합격"
+    summary["판정"] = verdict
+    for r in rows:
+        r["pred_at"] = str(r["pred_at"])
+        r["trip_start"] = str(r["trip_start"])
+    return {"summary": summary, "rows": rows}
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("raw")
+    ap.add_argument("--from", dest="t_from", type=lambda s: dtime.fromisoformat(s))
+    ap.add_argument("--to", dest="t_to", type=lambda s: dtime.fromisoformat(s))
+    a = ap.parse_args()
+    lines = Path(a.raw).read_text(encoding="utf-8").splitlines()
+    result = serve(lines, a.t_from, a.t_to)
+    print(json.dumps(result["summary"], ensure_ascii=False, indent=1))
+    print("편별 표(처음 30행):")
+    for r in result["rows"][:30]:
+        print(r["veh"], r["trip_no"], r["trip_start"][11:19], r["pred_at"][11:19], r["lead_min"],
+              round(r["p_raw"], 4), round(r["p_cal"], 4), r["te_b1"], r["y"], r["cond"])
+    from runlog import save_result
+    tag = f"{Path(a.raw).stem}_{a.t_from or 'all'}_{a.t_to or 'all'}".replace(":", "")
+    save_result(OUT / f"serve_{tag}.json", result, inputs=[Path(a.raw)] + [MODEL_DIR / "model.txt"])
+
+
+if __name__ == "__main__":
+    from runlog import run  # logs/runs/에 시작·종료·시간·최대 메모리
+
+    with run("serve_predict"):
+        main()
