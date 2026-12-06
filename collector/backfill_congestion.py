@@ -1,5 +1,6 @@
 import argparse
 import json
+import random
 import sys
 import time
 import urllib.error
@@ -21,19 +22,32 @@ class Stop(Exception):
     pass
 
 
+TRIES = 4  # 12-06 점검: 이전에는 일시 오류 한 번에 실행이 멈췄다
+BACKOFF = 2  # 초. 2·4·8초 + 0~1초 흔들림
+
+
 def fetch(key, day, district):
     query = urllib.parse.urlencode({
         "serviceKey": key, "pageNo": 1, "numOfRows": PAGE_SIZE,
         "opr_ymd": f"{day:%Y%m%d}", "ctpv_cd": "41", "sgg_cd": district,
         "rte_id": ROUTE_ID, "dataType": "JSON",
     })
-    try:
-        with urllib.request.urlopen(f"{URL}?{query}", timeout=60) as res:
-            data = json.loads(res.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        raise Stop(f"HTTP {e.code}")
-    except (OSError, ValueError) as e:
-        raise Stop(type(e).__name__)
+    data = None
+    for attempt in range(TRIES):  # 일시 오류(429·5xx·연결·시간 초과)만 지수 백오프로 다시 묻는다. 재시도도 호출 수에 넣는다
+        fetch.calls += 1
+        try:
+            with urllib.request.urlopen(f"{URL}?{query}", timeout=60) as res:
+                data = json.loads(res.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500 or attempt == TRIES - 1:
+                raise Stop(f"HTTP {e.code}") from e
+        except ValueError as e:
+            raise Stop(type(e).__name__) from e
+        except OSError as e:
+            if attempt == TRIES - 1:
+                raise Stop(type(e).__name__) from e
+        time.sleep(BACKOFF * 2**attempt + random.uniform(0, 1))
     if "Response" in data:
         body = data["Response"]["body"]
         if body["totalCount"] > PAGE_SIZE:
@@ -44,6 +58,9 @@ def fetch(key, day, district):
     if error.get("message") == "NO_DATA_FOUND":
         return []
     raise Stop(f"API 오류 {error or list(data)}")
+
+
+fetch.calls = 0
 
 
 def main():
@@ -75,8 +92,9 @@ def main():
                 for district in DISTRICTS:
                     if calls >= args.limit:
                         raise Stop(f"호출 {args.limit}건 도달")
-                    calls += 1
+                    before = fetch.calls
                     rows[district] = fetch(key, day, district)
+                    calls += fetch.calls - before
                     time.sleep(0.3)
                     if not rows[district]:
                         break

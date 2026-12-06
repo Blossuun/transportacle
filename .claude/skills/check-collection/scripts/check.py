@@ -31,7 +31,7 @@ def check_raw(folder, max_gap):
         for api, records in by_api.items():
             times = [datetime.fromisoformat(r["requested_at"]) for r in records]
             gaps = [
-                f"{a:%H:%M}~{b:%H:%M}" for a, b in zip(times, times[1:])
+                f"{a:%H:%M}~{b:%H:%M}" for a, b in zip(times, times[1:], strict=False)
                 if (b - a).total_seconds() > max_gap
             ]
             codes, flags, seats, vehicles = Counter(), Counter(), Counter(), set()
