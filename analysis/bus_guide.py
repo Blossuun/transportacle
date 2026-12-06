@@ -52,7 +52,7 @@ def load_trips(is_workday):
         for row in rows[10:]:
             if len(row) < 5 or row[1] not in STATIONS:
                 continue
-            for trip, text in zip(trips, row[4:]):
+            for trip, text in zip(trips, row[4:], strict=False):
                 value = seconds(text)
                 if value is not None:
                     trip[STATIONS[row[1]]].setdefault(row[2], value)

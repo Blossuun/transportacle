@@ -7,7 +7,33 @@ requires-python = ">=3.12"
 dependencies = [
     "confluent-kafka>=2.16",
     "psycopg[binary]>=3.3",
+    # 분석·카탈로그용. 근거: docs/decisions/0004
+    "duckdb>=2.0.1",
+    "pyarrow>=26.0.1",
+    "pyyaml>=6.0.4",
 ]
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+# 모델 비교용(docs/decisions/0007). 수집기 이미지에는 넣지 않는다: uv run --group model ...
+model = [
+    "catboost>=1.2.10",
+    "lightgbm>=4.7.0",
+    "scikit-learn>=1.9.1",
+    "venn-abers>=1.5.4",
+    "xgboost>=3.4.1",
+]
+
+[tool.ruff]
+# 12-06 점검: 린트 없음 → ruff. 실행: uvx ruff check . (포맷은 아직 강제하지 않는다: 기존 코드 전체가 바뀜)
+target-version = "py312"
+line-length = 140
+extend-exclude = ["data", "logs", ".tmp", "catboost_info"]
+
+[tool.ruff.lint]
+# 기본(E4·E7·E9·F) + import 정렬(I), 최신 문법(UP), 흔한 버그 패턴(B)
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+# 짧은 lambda 대입은 이 프로젝트의 SQL·특징 코드에서 의도적으로 쓴다
+ignore = ["E731"]

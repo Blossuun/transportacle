@@ -8,6 +8,7 @@ from datetime import datetime
 
 ROUTE_ID = 216000107
 LOST_AFTER_MS = 5 * 60 * 1000
+MAX_POLL_GAP_MS = 2 * 60 * 1000  # 수집 간격 60초. 이보다 길면 수집 공백
 WATERMARK_DELAY_MS = 30 * 1000
 NEW_TRIP_DROP = 2
 TICK = "__tick__"
@@ -112,6 +113,29 @@ def on_timer(state, veh_id, timer_ms):
         return state, []
     state["lost"] = True
     return state, [_event("lost", veh_id, state["ms"], state["trip_no"], state["seq"])]
+
+
+def mark_collector_gaps(events, poll_ms, max_poll_gap_ms=MAX_POLL_GAP_MS):
+    """사라짐·재등장 이벤트에 collector_gap을 붙인다.
+
+    차량별 처리에서는 수집기가 멈춘 것과 버스가 사라진 것을 구분할 수 없다. 그래서 위치 API 요청 시각 목록으로
+    판정 구간에 요청 간격이 max_poll_gap_ms를 넘는 곳이 있으면 수집 공백으로 표시한다.
+    - 사라짐: 마지막 관측 ~ +LOST_AFTER_MS (이 동안 계속 요청했는데 안 보였어야 진짜 사라짐)
+    - 재등장: 마지막 관측 ~ 재등장 (공백이 끼면 언제 돌아왔는지 모른다)
+    """
+    polls = sorted(poll_ms)
+    gaps = [(a, b) for a, b in zip(polls, polls[1:], strict=False) if b - a > max_poll_gap_ms]
+    if polls:  # 마지막 요청 뒤는 아직 모른다
+        gaps.append((polls[-1], float("inf")))
+    overlaps = lambda start, end: any(a < end and b > start for a, b in gaps)
+    result = []
+    for e in events:
+        if e["event_type"] == "lost":
+            e = {**e, "collector_gap": overlaps(e["event_ms"], e["event_ms"] + LOST_AFTER_MS)}
+        elif e["event_type"] == "reappeared":
+            e = {**e, "collector_gap": overlaps(e["event_ms"] - e["gap_ms"], e["event_ms"])}
+        result.append(e)
+    return result
 
 
 def replay(records):

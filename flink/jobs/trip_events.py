@@ -5,16 +5,19 @@
 import json
 import os
 
+import trip_logic
 from pyflink.common import Duration, Types, WatermarkStrategy
 from pyflink.common.serialization import SimpleStringSchema
 from pyflink.common.watermark_strategy import TimestampAssigner
 from pyflink.datastream import KeyedProcessFunction, RuntimeContext, StreamExecutionEnvironment
 from pyflink.datastream.connectors.kafka import (
-    DeliveryGuarantee, KafkaOffsetsInitializer, KafkaRecordSerializationSchema, KafkaSink, KafkaSource,
+    DeliveryGuarantee,
+    KafkaOffsetsInitializer,
+    KafkaRecordSerializationSchema,
+    KafkaSink,
+    KafkaSource,
 )
 from pyflink.datastream.state import ValueStateDescriptor
-
-import trip_logic
 
 SOURCE_TOPIC = "bus.raw.location"
 SINK_TOPIC = "bus.trip.events"

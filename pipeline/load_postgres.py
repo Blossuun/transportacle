@@ -2,7 +2,7 @@
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "collector"))
@@ -88,7 +88,7 @@ def parse_trip_event(event):
         "event_id": event["event_id"],
         "event_type": event["event_type"],
         "veh_id": int(event["veh_id"]),
-        "event_time": datetime.fromtimestamp(event["event_ms"] / 1000, timezone.utc).isoformat(),
+        "event_time": datetime.fromtimestamp(event["event_ms"] / 1000, UTC).isoformat(),
         "trip_no": event.get("trip_no"),
         "station_seq": event.get("station_seq"),
         **{c: event.get(c) for c in TRIP_COLUMNS},
@@ -155,7 +155,7 @@ def main():
                 continue
             counts = store(connection, records, trip_events)
             consumer.commit(asynchronous=False)
-            log.info("loaded", extra={"data": dict(zip(("raw", "location", "arrival", "trip"), counts))})
+            log.info("loaded", extra={"data": dict(zip(("raw", "location", "arrival", "trip"), counts, strict=False))})
 
 
 if __name__ == "__main__":

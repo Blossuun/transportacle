@@ -1,0 +1,219 @@
+# 데이터 카탈로그 정의. 수치(파일 수, 크기, 행 수, 기간)는 tools/build_catalog.py가 실제 파일에서 계산한다.
+# 계층은 docs/decisions/0005-data-model.md: bronze = 받은 그대로, silver = 과거·실시간 공통 표준 표.
+# license는 출처 페이지에서 확인한 문구, 확인 못 했으면 "미확인".
+
+datasets:
+  - id: stop_visit
+    layer: silver
+    title: 정류장 통과 기록 (과거 측정 + 실시간 공통)
+    path: data/lake/silver/stop_visit/service_month=*/data.parquet
+    format: parquet
+    grain: 편 × 정류장 1행
+    keys: [trip_key, stop_index]
+    time_column: service_date
+    produced_by: python pipeline/curate.py stop_visit --all
+    inputs: [gg_operation_2026, gg_seat_history_2026]
+    columns:
+      service_date: 운행일(한국 날짜, 자정 넘은 운행도 시작한 날)
+      route_id: 경기도 API routeId
+      trip_key: route_id:운행일:vehicle_key:운행회차
+      vehicle_key: 경기도 API vehId (차량번호는 쓰지 않음)
+      run_no: 그 차량의 그날 운행회차
+      stop_sequence: 경기도 API staOrder. 운행기록 정류장 순서를 좌석 이력의 (정류장, 순번)에 맞춘 값
+      stop_index: 운행기록표 안의 정차 순서(0부터)
+      stop_id: 경기도 API stationId
+      arrival_time: 도착 시각(UTC)
+      departure_time: 출발 시각(UTC)
+      remain_seat_after: 이 정류장에서 탄 뒤 빈자리. 카드 태그가 없던 정류장은 비어 있음
+      time_quality: measured(운행기록·카드태그) 또는 estimated(실시간 보간)
+      source: gg_operation_2026 또는 live_poll
+    pii: 없음
+    notes: 실시간 행(live_poll)은 아직 넣지 않았다(TASKS 5-2).
+
+  - id: gg_operation_2026
+    layer: bronze
+    title: 경기도 좌석형 시내버스 운행기록표 (406개 노선)
+    path: data/gg_seat_history/operation_2026.zip
+    format: zip(CSV, CP949, 편이 열로 펼쳐진 형식)
+    source: https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=95606815F8ACB218240439711375&infSeq=2
+    license: 상업적이용허용 및 콘텐츠변경허용
+    period: 2026-01-01 ~ 2026-10-31 (1회성 개방)
+    pii: 운행사원ID, 차량번호 포함. silver로 옮기지 않는다
+    refresh: 경기데이터드림에서 사용자가 직접 받음(자동 접속 차단)
+
+  - id: gg_seat_history_2026
+    layer: bronze
+    title: 경기도 좌석형 시내버스 정류소별 잔여좌석 이력 (노선별 자료)
+    path: data/gg_seat_history/routes_2026.zip
+    format: zip(월별 CSV, UTF-8, '|' 구분)
+    source: https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=95606815F8ACB218240439711375&infSeq=2
+    license: 상업적이용허용 및 콘텐츠변경허용
+    period: 2026-01-01 ~ 2026-10-31 (1회성 개방). API(TBGGBUSSEATHISTM)는 2026-12 초 제공 예정
+    pii: 없음(차량ID만)
+    refresh: 경기데이터드림에서 사용자가 직접 받음
+
+  - id: gg_broad_bus_boarding_2025
+    layer: bronze
+    title: 경기도 광역버스 노선·정류장·시간대·일자별 승하차
+    path: data/lake/raw/gg/broad_bus_boarding_2025/*.csv
+    format: CSV(UTF-8, '|' 구분)
+    source: https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=96F1E7F440966B9486CB39084852&infSeq=2
+    license: 상업적이용허용 및 콘텐츠변경허용
+    period: 2025-01 ~ 2025-12, 단 2025-11 없음
+    pii: 없음
+    notes: "`_2511` 파일은 `_2510`과 해시까지 같은 2025-10 자료(포털 오류)"
+    refresh: 경기데이터드림에서 사용자가 직접 받음
+
+  - id: molit_congestion_3103
+    layer: bronze
+    title: 국토부 노선별 혼잡도 (3103번 판교 구간)
+    path: data/congestion/41007164/*.json
+    format: JSON(API 응답 rows)
+    source: https://www.data.go.kr/data/15142068/openapi.do
+    license: 이용허락범위 제한 없음
+    period: 2025-01-01 ~ 2026-11-06 (자료가 있는 날)
+    pii: 없음
+    refresh: python collector/backfill_congestion.py
+
+  - id: live_raw
+    layer: bronze
+    title: 경기도 버스위치·도착 API 실시간 원본
+    path: data/raw/*.jsonl
+    format: JSONL(요청 1건 = 1줄)
+    source: https://www.data.go.kr/data/15080648/openapi.do, https://www.data.go.kr/data/15080346/openapi.do
+    license: 이용허락범위 제한 없음
+    period: 2026-12-03부터 매일 16~22시
+    pii: 없음
+    refresh: docker compose up -d (collector)
+
+  - id: seoul_bus_stop_daily
+    layer: bronze
+    title: 서울 버스 노선별 정류장별 일별 승하차
+    path: data/lake/raw/seoul/OA-12912/*.csv
+    format: CSV
+    source: https://data.seoul.go.kr/dataList/OA-12912/S/1/datasetView.do
+    license: 이용허락범위 제한 없음
+    period: 2023-12 ~ 2026-10 (월 파일)
+    pii: 없음
+    refresh: python collector/fetch_history.py seoul OA-12912
+
+  - id: seoul_bus_stop_hourly
+    layer: bronze
+    title: 서울 버스 노선별 정류장별 시간대별 승하차 (월 합계)
+    path: data/lake/raw/seoul/OA-12913/*.csv
+    format: CSV
+    source: https://data.seoul.go.kr/dataList/OA-12913/S/1/datasetView.do
+    license: 이용허락범위 제한 없음
+    period: 2023-12 ~ 2026-10 (월 파일)
+    pii: 없음
+    refresh: python collector/fetch_history.py seoul OA-12913
+
+  - id: seoul_subway_station_daily
+    layer: bronze
+    title: 서울 지하철 호선별 역별 일별 승하차
+    path: data/lake/raw/seoul/OA-12914/*.csv
+    format: CSV
+    source: https://data.seoul.go.kr/dataList/OA-12914/S/1/datasetView.do
+    license: 미확인
+    period: 2023-12 ~ 2026-10 (월 파일)
+    pii: 없음
+    refresh: python collector/fetch_history.py seoul OA-12914
+
+  - id: kma_asos_hourly
+    layer: bronze
+    title: 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천)
+    path: data/lake/raw/kma/asos_hourly/stn=*/*.json
+    format: JSON(API 응답 rows)
+    source: https://www.data.go.kr/data/15057210/openapi.do
+    license: 미확인
+    period: 2023-12-01 ~ 2026-12-03
+    pii: 없음
+    refresh: python collector/fetch_history.py weather
+
+  - id: kasi_holidays
+    layer: bronze
+    title: 한국천문연구원 특일 정보(공휴일)
+    path: data/lake/raw/kasi/holidays/*.json
+    format: JSON
+    source: https://www.data.go.kr/data/15012690/openapi.do
+    license: 미확인
+    period: 2023 ~ 2027
+    pii: 없음
+    refresh: python collector/fetch_history.py holidays
+
+  - id: gbis_past_arrival_3103
+    layer: bronze
+    title: 경기버스정보 과거 도착기록 (3103번, 회차 전후 9개 정류장)
+    path: data/past_arrival/3103/*.jsonl
+    format: JSONL
+    source: https://m.gbis.go.kr (화면 내부 주소, 공식 API 아님)
+    license: 경기버스정보 이용약관상 상업적 이용·무단 배포 금지
+    period: 2026-11-25 ~ 2026-11-30
+    pii: 없음
+    notes: 추가 호출은 사용자 확인 후에만. 공개하지 않는다
+
+  - id: seoul_living_move_sample
+    layer: bronze
+    title: 수도권 생활이동 (출도착 행정동별 수단), 하루치 표본
+    path: data/seoul_living_move/*.zip
+    format: zip(CSV)
+    source: https://data.seoul.go.kr/dataList/OA-22657/F/1/datasetView.do
+    license: 분석 결과물 이용 가능(출처 표시), 원본 재배포·유상 제공 금지
+    period: 2026-10-29 하루
+    pii: 없음
+    notes: 성남이 구 단위라 쓸모 낮음. 더 받지 않는다
+
+  - id: web_incident_report
+    layer: bronze
+    title: 광역버스 이용 문제 경험담·현장 기사 요지 (웹 수집)
+    path: data/lake/raw/web/incident_report.jsonl
+    format: JSONL
+    source: 기사·커뮤니티·기관 자료(행마다 url). source-researcher와 브라우저로 수집
+    license: 원문은 각 출처 저작권. 요지만 저장하고 원문은 저장하지 않음
+    period: 2023-12 ~ 2026-12 작성분
+    pii: 없음(작성자 정보 저장 안 함)
+    notes: 증상 a 사라짐, b 만석 통과, b_seat 빈자리 있는데 통과, c 지연·몰림, d 결행·고장·파업, e 정체
+
+  - id: web_event_calendar
+    layer: bronze
+    title: 수도권 교통 사건 달력 (파업·준법투쟁·시위·폭설·수능·정책·고속도로 사고)
+    path: data/lake/raw/web/event_calendar.jsonl
+    format: JSONL
+    source: 기사·기관 보도자료(행마다 url). verified 열에 원문 열람 여부
+    license: 사실 정보만 요약
+    period: 2023-12-21 ~ 2026-12-10(예고)
+    pii: 없음
+    notes: 날짜 미확인 사건 2건(2025-04 전장연, 2025-09 불꽃축제)은 넣지 않음
+
+  - id: web_university_calendar
+    layer: bronze
+    title: 경기 남부 대학 학사일정 (개강·시험·종강·계절학기)
+    path: data/lake/raw/web/university_calendar.jsonl
+    format: JSONL
+    source: 아주대 공식 학사일정(2023~2026 전 학기), 가천·한양·성균관·단국 일부 학기(행마다 url, official 열)
+    license: 사실 정보
+    period: 2023-03 ~ 2027-01
+    pii: 없음
+    notes: 경희대 국제캠퍼스, 축제는 미확인
+
+  - id: calendar_day
+    layer: silver
+    title: 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건)
+    path: data/lake/silver/calendar_day/data.parquet
+    format: parquet
+    grain: 날짜 1행
+    keys: [date]
+    time_column: date
+    produced_by: uv run pipeline/calendar_day.py
+    inputs: [kasi_holidays, web_university_calendar, web_event_calendar]
+    columns:
+      is_offday: 주말 또는 공휴일
+      offday_run_len: 쉬는 날 묶음 길이(근로자의날 포함해 계산)
+      is_bridge: 쉬는 날 사이에 낀 평일
+      days_before_long_break, days_after_long_break: 3일 이상 연휴까지 남은 날·지난 날(7일 이내)
+      is_labor_day, is_year_end: 5-01, 12-24~31
+      univ_state: 기준 대학(아주대) 학기·중간고사·기말고사·계절학기·방학
+      univ_week: 개강 후 주차
+      ev_*: 시행된 사건(파업·준법·시위·폭설·수능·고속도로·행사 통제·정책 변경)
+      events_cancelled: 철회·보류·예고된 사건 종류
+    pii: 없음

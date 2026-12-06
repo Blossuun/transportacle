@@ -68,6 +68,19 @@ class StepTest(unittest.TestCase):
         _, by_gap = run([obs("a", 0, 30), obs("a", 12, 31)])
         self.assertEqual([e["event_id"] for e in first + lost + rest], [e["event_id"] for e in by_gap])
 
+    def test_collector_gap_is_marked(self):
+        _, events = run([obs("a", 0, 30), obs("a", 12, 31), obs("b", 20, 30), obs("b", 40, 31)])
+        polls = [m * MINUTE for m in list(range(0, 3)) + list(range(10, 13)) + list(range(20, 41))]
+        marked = {(e["veh_id"], e["event_type"]): e["collector_gap"] for e in T.mark_collector_gaps(events, polls)
+                  if e["event_type"] in ("lost", "reappeared")}
+        self.assertEqual(marked, {("a", "lost"): True, ("a", "reappeared"): True,
+                                  ("b", "lost"): False, ("b", "reappeared"): False})
+
+    def test_lost_after_last_poll_is_unknown(self):
+        state, _, timer = T.step(None, obs("a", 0, 30))
+        _, lost = T.on_timer(state, "a", timer)
+        self.assertTrue(T.mark_collector_gaps(lost, [0, MINUTE])[0]["collector_gap"])
+
     def test_stale_timer_does_nothing(self):
         state, _, timer = T.step(None, obs("a", 0, 30))
         state, _, _ = T.step(state, obs("a", 3, 30))
