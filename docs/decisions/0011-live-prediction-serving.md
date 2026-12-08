@@ -1,5 +1,6 @@
 # 0011. 실시간 예측의 편 상태와 서빙 초기 재보정
-- 상태: 초안 (설계 `docs/design/0002-live-prediction-serving.md`와 함께 승인 대기)
+- 상태: 승인(12-06) (설계 `docs/design/0002-live-prediction-serving.md`와 함께)
+- 후속: `docs/decisions/0013-learning-matches-live.md`(학습의 정류장 빈자리·편 시작 정의를 실시간 관측 규칙에 맞춤, 초안). 결정 1~3은 그대로 둔다.
 - 관련: 0005(학습·서빙 같은 원천), 0007(M2 입력), 3-5 재보정 D(findings 12-06)
 
 ## 배경

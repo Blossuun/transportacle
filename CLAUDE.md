@@ -78,6 +78,8 @@ uv run tools/build_catalog.py
 # 모델 비교·보정 실험(절차는 .claude/skills/run-experiment) / 실행 시간 표 다시 만들기(logs/runs → docs/run-times.md)
 uv run --group model models/compare.py val m1
 uv run tools/run_times.py
+# 학습·서빙 특징 일치 비교(5-3a-4, 불일치가 있으면 종료 코드 1)
+uv run --group model models/serving_parity.py
 
 # 최종 실시간 모델(M2) 재학습·저장 → data/lake/gold/model/m2/ (약 2시간)
 uv run models/features.py window full && uv run --group model models/lead_time.py lead full && uv run --group model models/train_final.py

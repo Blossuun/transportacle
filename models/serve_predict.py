@@ -13,7 +13,7 @@ import json
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, time as dtime
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -32,7 +32,7 @@ from trip_logic import NEW_TRIP_DROP, ROUTE_ID  # noqa: E402  편 분할 규칙(
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
 OUT = ROOT / "data/lake/gold/model_compare"
-FIRST_STOP_IDS = (216000053, 216000670)  # 학습 편 시작 정류장(설계 0002, 확인됨)
+FIRST_STOP_IDS = (216000053, 216000670, 216000156, 216000349, 216000386, 217000140, 217000763, 204000199)  # 학습 편 시작 정류장 전체(설계 0002 선택 9, 결정 0013)
 TARGET = fr.TARGET_STOP_INDEX
 TARGET_ID = fr.TARGET_STOP_ID
 MIN_ETA, MAX_ETA = 5, 45
@@ -92,6 +92,12 @@ def _num(v):
     return np.nan if _na(v) else float(v)
 
 
+def kst_datetime(s):
+    """--from/--to 값: ISO 날짜·시각. 시간대가 없으면 KST로 본다."""
+    t = datetime.fromisoformat(s)
+    return t.replace(tzinfo=fr.KST) if t.tzinfo is None else t.astimezone(fr.KST)
+
+
 def responses(lines, t_from=None, t_to=None):
     """raw 줄 -> (KST 수신 시각, 노선 버스 목록) 시간순. 입력 처리 규정 1~5. 버린 줄 수를 센다."""
     stats = Counter()
@@ -121,7 +127,7 @@ def responses(lines, t_from=None, t_to=None):
         except (KeyError, TypeError, ValueError):
             stats["수신 시각 없음"] += 1
             continue
-        if (t_from and t.time() < t_from) or (t_to and t.time() > t_to):
+        if (t_from and t < t_from) or (t_to and t > t_to):
             stats["시간 범위 밖"] += 1
             continue
         bl = msg["busLocationList"]
@@ -199,47 +205,54 @@ class Replay:
             return "현재 정류장 미매핑", None
         if trip.passed:
             return "목표 정류장 통과", None
-        known = [(i, trip.seat[i]) for i, s in trip.obs.items() if s < trip.seq and i < TARGET and i in trip.seat]
-        if not known:
-            return "확정 정류장 없음", None
-        last_i, seat_lead = max(known)
-        rem_lead = TARGET - last_i - 1
-        if veh not in b.cap:
-            return "cap 없음", None
         eta = b.eta.get((idx, fr.slot_of(t)))
         if eta is None:
             return "ETA 키 없음", None
         if eta > MAX_ETA:
             return "ETA 45분 초과", None
-        day = trip.start.date()
-        cal = b.cal.get(day)
-        if cal is None:
-            return "달력 행 없음", None
-        slot = fr.slot_of(trip.start)
-        dtype = fr.dtype_of(bool(cal["is_offday"]), int(cal["dow"]), bool(cal["is_holiday"]))
-        univ_state = cal["univ_state"]
-        days_before = cal["days_before_long_break"]
-        days_after = cal["days_after_long_break"]
-        ev_transit = bool(cal["ev_bus_strike"] or cal["ev_subway_disruption"] or cal["ev_rail_disruption"])
-        rain, temp, snow = b.weather.get(fr.weather_hour_key(t), (0.0, None, 0.0))
-        feats = {
-            "start_min": float(fr.start_min_of(trip.start)), "stop_index": float(TARGET),
-            "univ_week": _num(cal["univ_week"]), "is_bridge": float(cal["is_bridge"]),
-            "is_labor_day": float(cal["is_labor_day"]), "is_year_end": float(cal["is_year_end"]),
-            "days_before_break": float(fr.BREAK_DEFAULT if _na(days_before) else days_before),
-            "days_after_break": float(fr.BREAK_DEFAULT if _na(days_after) else days_after),
-            "ev_transit": float(ev_transit), "ev_snow": float(cal["ev_snow"]),
-            "rain_mm": float(rain), "temp_c": np.nan if temp is None else float(temp), "snow_cm": float(snow),
-            "cap": float(b.cap[veh]), "seat_lead": float(seat_lead), "rem_lead": float(rem_lead),
-            "lead_min": float(max(MIN_ETA, eta)), "dtype": dtype, "univ_state": univ_state,
-        }
-        keys = {"te_l0": (ROUTE, TARGET_ID), "te_b0": (ROUTE, TARGET_ID, slot),
-                "te_b1": (ROUTE, TARGET_ID, slot, dtype), "te_stop": (TARGET_ID, slot)}
-        for name, key in keys.items():
-            n, pos = b.te[name].get(key, (0, 0.0))
-            feats[name] = fr.te_value(pos, n, b.g)
-            feats[name + "_n"] = float(n)
-        return None, feats
+        feats, why = features_at(b, trip, max(MIN_ETA, eta), wx_time=t)
+        return (None, feats) if feats is not None else (why, None)
+
+
+def features_at(b, trip, lead, wx_time):
+    """편 상태와 도착까지 남은 분(lead)으로 특징 27개를 만든다. 제외 판정은 하지 않는다. 사유가 있으면 (None, 사유).
+    wx_time: 날씨를 고를 시각(서빙은 수신 시각, 5-3a-4 비교는 도착 시각)."""
+    known = [(i, trip.seat[i]) for i, s in trip.obs.items() if s < trip.seq and i < TARGET and i in trip.seat]
+    if not known:
+        return None, "확정 정류장 없음"
+    last_i, seat_lead = max(known)
+    rem_lead = TARGET - last_i - 1
+    veh = trip.veh
+    if veh not in b.cap:
+        return None, "cap 없음"
+    cal = b.cal.get(trip.start.date())
+    if cal is None:
+        return None, "달력 행 없음"
+    slot = fr.slot_of(trip.start)
+    dtype = fr.dtype_of(bool(cal["is_offday"]), int(cal["dow"]), bool(cal["is_holiday"]))
+    univ_state = cal["univ_state"]
+    days_before = cal["days_before_long_break"]
+    days_after = cal["days_after_long_break"]
+    ev_transit = bool(cal["ev_bus_strike"] or cal["ev_subway_disruption"] or cal["ev_rail_disruption"])
+    rain, temp, snow = b.weather.get(fr.weather_hour_key(wx_time), (0.0, None, 0.0))
+    feats = {
+        "start_min": float(fr.start_min_of(trip.start)), "stop_index": float(TARGET),
+        "univ_week": _num(cal["univ_week"]), "is_bridge": float(cal["is_bridge"]),
+        "is_labor_day": float(cal["is_labor_day"]), "is_year_end": float(cal["is_year_end"]),
+        "days_before_break": float(fr.BREAK_DEFAULT if _na(days_before) else days_before),
+        "days_after_break": float(fr.BREAK_DEFAULT if _na(days_after) else days_after),
+        "ev_transit": float(ev_transit), "ev_snow": float(cal["ev_snow"]),
+        "rain_mm": float(rain), "temp_c": np.nan if temp is None else float(temp), "snow_cm": float(snow),
+        "cap": float(b.cap[veh]), "seat_lead": float(seat_lead), "rem_lead": float(rem_lead),
+        "lead_min": float(lead), "dtype": dtype, "univ_state": univ_state,
+    }
+    keys = {"te_l0": (ROUTE, TARGET_ID), "te_b0": (ROUTE, TARGET_ID, slot),
+            "te_b1": (ROUTE, TARGET_ID, slot, dtype), "te_stop": (TARGET_ID, slot)}
+    for name, key in keys.items():
+        n, pos = b.te[name].get(key, (0, 0.0))
+        feats[name] = fr.te_value(pos, n, b.g)
+        feats[name + "_n"] = float(n)
+    return feats, None
 
 
 def _model_frame(X, b):
@@ -262,7 +275,7 @@ def label_of(trip):
 
 def brier(p, y):
     p, y = np.asarray(p, dtype=float), np.asarray(y, dtype=float)
-    return round(float(np.mean((p - y) ** 2)), 5) if len(p) else None
+    return round(float(np.mean((p - y) ** 2)), 8) if len(p) else None
 
 
 def serve(lines, t_from=None, t_to=None, bundle=None):
@@ -318,8 +331,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("raw")
-    ap.add_argument("--from", dest="t_from", type=lambda s: dtime.fromisoformat(s))
-    ap.add_argument("--to", dest="t_to", type=lambda s: dtime.fromisoformat(s))
+    ap.add_argument("--from", dest="t_from", type=kst_datetime, help="예: 2026-12-03T23:00")
+    ap.add_argument("--to", dest="t_to", type=kst_datetime, help="예: 2026-12-03T23:59:59")
     a = ap.parse_args()
     lines = Path(a.raw).read_text(encoding="utf-8").splitlines()
     result = serve(lines, a.t_from, a.t_to)
@@ -329,7 +342,8 @@ def main():
         print(r["veh"], r["trip_no"], r["trip_start"][11:19], r["pred_at"][11:19], r["lead_min"],
               round(r["p_raw"], 4), round(r["p_cal"], 4), r["te_b1"], r["y"], r["cond"])
     from runlog import save_result
-    tag = f"{Path(a.raw).stem}_{a.t_from or 'all'}_{a.t_to or 'all'}".replace(":", "")
+    fmt = lambda t: t.strftime("%H%M%S") if t else "all"  # noqa: E731
+    tag = f"{Path(a.raw).stem}_{fmt(a.t_from)}_{fmt(a.t_to)}"
     save_result(OUT / f"serve_{tag}.json", result, inputs=[Path(a.raw)] + [MODEL_DIR / "model.txt"])
 
 
