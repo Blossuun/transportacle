@@ -8,7 +8,7 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WEATHER = ROOT / "data/lake/raw/kma/asos_hourly/stn=119/2026.json"  # 수원, 학습과 서빙이 같은 파일
+WEATHER = ROOT / "data/lake/raw/kma/asos_hourly/stn=119"  # 수원 폴더(연도별 파일 2023~2027), 학습과 서빙이 같은 파일
 SILVER_VISITS = (ROOT / "data/lake/silver/stop_visit/*/*.parquet").as_posix()
 ROUTE_ID = 216000107  # 3103
 TARGET_STOP_ID = 206000544  # 화랑공원남편
@@ -78,7 +78,7 @@ def weather_hour_key(dt_kst):
 
 def load_weather():
     """날씨 행 목록 (tm, rn, ta, dsnw). 학습 build_base와 서빙이 같은 변환을 쓴다(rn·dsnw 결측은 0, ta 결측은 None)."""
-    rows = json.loads(WEATHER.read_text(encoding="utf-8"))["rows"]
+    rows = [r for f in sorted(WEATHER.glob("*.json")) for r in json.loads(f.read_text(encoding="utf-8"))["rows"]]
     return [(r["tm"], float(r["rn"] or 0), float(r["ta"]) if r["ta"] else None, float(r["dsnw"] or 0)) for r in rows]
 
 

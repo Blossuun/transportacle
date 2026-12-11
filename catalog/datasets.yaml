@@ -126,7 +126,7 @@ datasets:
     format: JSON(API 응답 rows)
     source: https://www.data.go.kr/data/15057210/openapi.do
     license: 미확인
-    period: 2023-12-01 ~ 2026-12-03
+    period: 2023-12-01 ~ 2026-12-10
     pii: 없음
     refresh: python collector/fetch_history.py weather
 
@@ -217,3 +217,55 @@ datasets:
       ev_*: 시행된 사건(파업·준법·시위·폭설·수능·고속도로·행사 통제·정책 변경)
       events_cancelled: 철회·보류·예고된 사건 종류
     pii: 없음
+
+  - id: live_raw_vm
+    layer: bronze
+    title: 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl)
+    path: data/lake/raw/live_vm/*.jsonl
+    format: JSONL(요청 1건 = 1줄)
+    source: gs://transportacle-raw-1/raw (경기도 버스위치·도착 API 원본, VM 22:15 백업)
+    license: 이용허락범위 제한 없음 (live_raw와 같은 API)
+    period: 미확인(가져오기 뒤 채움)
+    pii: 없음
+    refresh: uv run --group model models/predict_daily.py (gcloud storage rsync)
+
+  - id: prediction_m2
+    layer: gold
+    title: 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유)
+    path: data/lake/gold/prediction_m2/service_date=*/rows.parquet
+    format: parquet
+    grain: 응답 × 닿은 편 1행
+    keys: [pred_at, trip_key]
+    time_column: service_date
+    produced_by: uv run --group model models/predict_daily.py
+    inputs: [live_raw_vm, kma_asos_hourly, calendar_day]
+    columns:
+      trip_key: YYYY-MM-DD:veh:trip_no (S-4가 정답과 짝짓는 편 키)
+      status: 예측 또는 제외 사유
+      p_raw_rt, p_cal_rt: 날씨를 실시간 결측 규칙으로 채운 확률(S-5 판정)
+      p_raw, p_cal: 관측 날씨로 낸 확률(참고)
+      te_b1: 기준선
+      wx_missing: 수신 시각 직전 정시 날씨 없음
+      eta_source: ETA 조회 출처 칸·인접10·인접20·인접30·정류장·없음(칸 외는 대체 행, 결정 0018). ETA 조회 전 제외 행은 null
+      eta_cell_n: 원래 칸(정류장, 응답 수신 시각의 10분 칸)의 학습 표본 n, 칸이 없으면 0, 조회 전 제외 행은 null
+      eta_min: 고른 ETA 분(5분 하한 적용 전). 없음과 조회 전 제외 행은 null
+    pii: 없음(차량번호 없음, vehId만)
+
+  - id: live_label
+    layer: gold
+    title: 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017)
+    path: data/lake/gold/live_label/service_date=*/labels.parquet
+    format: parquet
+    grain: 편 1행 (정답 제외 사유도 같은 행에 status로 남김)
+    keys: [trip_key]
+    time_column: service_date
+    produced_by: uv run --group model models/live_label.py
+    inputs: [live_raw_vm, prediction_m2]
+    columns:
+      trip_key: YYYY-MM-DD:veh:trip_no (prediction_m2와 같은 편 키)
+      status: 정답 또는 제외 사유(목표 앞 관측 없음, 승차 정류장 미관측, 수집 공백 등)
+      y: status = 정답일 때만, seat_before ≤ 1
+      seat_before, before_station_seq: 화랑공원 첫 관측 전 마지막 31~33 빈자리와 그 stationSeq
+      seat_target_first, n_target: 화랑공원 첫 관측 값과 관측 횟수(진단용, y에 안 씀)
+      has_prediction: prediction_m2에 같은 편의 status='예측' 행이 있음
+    pii: 없음(차량번호 없음, vehId만)

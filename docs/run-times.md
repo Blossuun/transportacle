@@ -8,6 +8,33 @@
 <!-- auto:start -->
 | 시작 | 작업 | 인자 | 결과 | 시간 | 최대 메모리 | 커밋 |
 |---|---|---|---|---|---|---|
+| 12-11 23:34 | predict_daily | `--no-weather` | finished | 24초 | 0.2GB | b2df991+dirty |
+| 12-11 23:32 | predict_daily | `--date 2026-12-10 --date 2026-12-11` | finished | 74초 | 3.1GB | b2df991+dirty |
+| 12-11 23:11 | predict_daily | `--date 2028-01-03 --no-pull --no-weather` | crashed (SystemExit: 1) | 0초 | 0.2GB | b2df991+dirty |
+| 12-11 23:09 | predict_daily | `--date 2026-12-10 --no-pull --no-weather` | crashed (SystemExit: 1) | 0초 | 0.2GB | b2df991+dirty |
+| 12-11 23:09 | predict_daily | `--date 2028-01-03 --no-pull --no-weather` | crashed (SystemExit: 1) | 0초 | 0.2GB | b2df991+dirty |
+| 12-11 23:09 | predict_daily | `-` | crashed (SystemExit: 1) | 0초 | 0.2GB | b2df991+dirty |
+| 12-11 23:05 | serve_predict | `data/raw/2026-12-04.jsonl --from 2026-12-04T17:00 --to 2026-12-04T21:59:59` | finished | 25초 | 3.1GB | b2df991+dirty |
+| 12-11 23:01 | calendar_day | `-` | finished | 1초 | 0.1GB | b2df991+dirty |
+| 12-11 23:00 | serve_predict | `data/raw/2026-12-04.jsonl --from 2026-12-04T17:00 --to 2026-12-04T21:59:59` | finished | 26초 | 3.1GB | b2df991+dirty |
+| 12-08 22:40 | serve_predict | `data/raw/2026-12-04.jsonl --from 2026-12-04T00:00 --to 2026-12-04T23:59:59` | finished | 34초 | 3.1GB | f67147b+dirty |
+| 12-07 00:36 | lead_time | `lead` | 끝 기록 없음 | - | - | f67147b+dirty |
+| 12-07 00:25 | features | `window val` | finished | 11분 25초 | 11.6GB | f67147b+dirty |
+| 12-07 00:13 | features | `window full` | finished | 11분 55초 | 11.9GB | f67147b+dirty |
+| 12-07 00:09 | features | `base` | finished | 3분 24초 | 11.4GB | f67147b+dirty |
+| 12-06 23:42 | serve_predict | `data/raw/2026-12-04.jsonl` | finished | 35초 | 3.1GB | f67147b+dirty |
+| 12-06 23:42 | serve_predict | `data/lake/../raw/2026-12-04.jsonl --from 2026-12-04T17:00:00+09:00 --to 2026-12-04T21:59:59+09:00` | crashed (SystemExit: 2) | 0초 | 0.2GB | f67147b+dirty |
+| 12-06 23:41 | serving_parity | `-` | finished | 31초 | 3.0GB | f67147b+dirty |
+| 12-06 23:37 | serve_predict | `data/raw/2026-12-03.jsonl --from 23:00 --to 23:59:59` | finished | 34초 | 3.0GB | f67147b+dirty |
+| 12-06 23:36 | serve_predict | `data/raw/2026-12-04.jsonl --from 17:00 --to 21:59:59` | finished | 32초 | 3.1GB | f67147b+dirty |
+| 12-06 23:35 | serve_predict | `data/raw/2026-12-04.jsonl --from 17:00 --to 21:59:59` | finished | 33초 | 3.1GB | f67147b+dirty |
+| 12-06 23:35 | serve_predict | `data/raw/2026-12-03.jsonl --from 23:00 --to 23:59:59` | finished | 32초 | 3.0GB | f67147b+dirty |
+| 12-06 23:34 | serving_parity | `2026-09-09` | finished | 32초 | 3.0GB | f67147b+dirty |
+| 12-06 23:33 | serving_parity | `2026-09-09` | crashed (ValueError: could not convert string to float: 'tue_thu') | 33초 | 3.0GB | f67147b+dirty |
+| 12-06 23:29 | serve_predict | `data/raw/2026-12-04.jsonl --from 17:00 --to 21:59:59` | finished | 26초 | 3.1GB | f67147b+dirty |
+| 12-06 23:28 | serve_predict | `data/raw/2026-12-03.jsonl --from 23:00 --to 23:59:59` | finished | 30초 | 3.0GB | f67147b+dirty |
+| 12-06 23:13 | features | `window full` | finished | 14분 12초 | 11.9GB | f67147b |
+| 12-06 22:57 | features | `window full` | finished | 15분 7초 | 11.9GB | f53f196+dirty |
 | 12-06 22:01 | compare | `val m2 --only lightgbm` | finished | 5분 1초 | 7.1GB | f53f196+dirty |
 | 12-06 21:51 | features | `window val` | finished | 10분 25초 | 11.5GB | f53f196+dirty |
 | 12-06 21:42 | curate | `check` | finished | 47초 | 13.8GB | f53f196+dirty |

@@ -23,7 +23,7 @@
 |---|---|---|---|
 | [좌석형 시내버스 정류소별 운행 시간·잔여 좌석 이력](https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=95606815F8ACB218240439711375&infSeq=2) | 2026-01-01~10-31, 정류장별. 1회성. API는 12월 초 예정 | **가장 높음** | 📦 |
 | └ 노선별 자료_2026.zip (730MB) | 카드태그 시각, 잔여좌석. UTF-8, `\|` 구분 | | 📦 |
-| └ 운행기록표_2026.zip (1GB 표기) | 편별 정류장 도착·출발. CP949. 사원ID·차량번호 포함 | | 📦 |
+| └ 운행기록표_2026.zip (1GB 표기) | 편별 정류장 도착·출발. CP949. 사원ID·차량번호 포함 | 12-12 확인: 노선 406개×304일(파일명 `노선ID_rte_날짜_STOP.csv`), 3103은 `216000107_` 304개. 16:30~17:19 정류장 idx 21~25 셀이 304일 중 249일 0(카드태그 `3103.csv`도 같은 구간 0). 원인 미확정. 12-12 브라우저 확인: 제공처 페이지(infSeq=2)에 집계 기준·결측·제외 안내 없음, 설명서 첨부 없음, infSeq=1은 "오류 메세지". 3103은 좌석형 안산 노선 목록에 있고 경기편하G버스(좌석예약제) 목록(gg.go.kr vol208)에는 없음 | 📦 |
 | [광역버스 노선별·정류장별·시간대별 일자별 승하차](https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=96F1E7F440966B9486CB39084852&infSeq=2) | 2025-01-01~12-31 중 335일, **일자×시간×노선×정류장**(5,803만 행), 파일은 월별 12개. 같은 자료의 [Open API](https://data.gg.go.kr/portal/data/service/selectServicePage.do?infId=96F1E7F440966B9486CB39084852&infSeq=3)(`TBGGMETROPLBUSTKALGHTPSN`, 요청 인자 없음, 2026년 포함 여부 미확인)와 data.go.kr 15163060도 같은 자료로 보임. `_2511`은 `_2510`과 해시까지 같은 파일(포털 오류)이라 2025-11 없음 | 중간 | 📦 12개 (`data/lake/raw/gg/broad_bus_boarding_2025/`) |
 
 ## 공공데이터포털: API ([data.go.kr](https://www.data.go.kr))

@@ -208,6 +208,7 @@ def main():
             publish.flush()
         return
 
+    last_end = None
     while True:
         now = datetime.now(KST)
         start, end = at_time(now, args.start), at_time(now, args.end)
@@ -216,7 +217,11 @@ def main():
                 log.warning("missed_window", extra={"data": {"start": start, "end": end}})
                 sys.exit(f"오늘 수집 시간({args.start}~{args.end})이 지났습니다.")
             start, end = start + timedelta(days=1), end + timedelta(days=1)
+        elif args.daily and last_end is not None and start < last_end:
+            # 같은 날 창을 이미 끝냈으면(예: 360회 채워 21:59:01에 종료) 다음 날 창으로 넘어간다
+            start, end = start + timedelta(days=1), end + timedelta(days=1)
         run_window(key, args, log, start, end, publish)
+        last_end = end
         if publish:
             publish.flush()
         if not args.daily:

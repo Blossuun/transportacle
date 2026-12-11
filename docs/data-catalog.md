@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-05 13:49
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-12 00:49
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -15,14 +15,17 @@
 | bronze | `seoul_bus_stop_daily` | 서울 버스 노선별 정류장별 일별 승하차 | 2023-12 ~ 2026-10 (월 파일) | 35 | 4.7GB | - | 이용허락범위 제한 없음 | 없음 |
 | bronze | `seoul_bus_stop_hourly` | 서울 버스 노선별 정류장별 시간대별 승하차 (월 합계) | 2023-12 ~ 2026-10 (월 파일) | 35 | 498.6MB | - | 이용허락범위 제한 없음 | 없음 |
 | bronze | `seoul_subway_station_daily` | 서울 지하철 호선별 역별 일별 승하차 | 2023-12 ~ 2026-10 (월 파일) | 35 | 39.8MB | - | 미확인 | 없음 |
-| bronze | `kma_asos_hourly` | 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천) | 2023-12-01 ~ 2026-12-03 | 28 | 101.5MB | - | 미확인 | 없음 |
+| bronze | `kma_asos_hourly` | 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천) | 2023-12-01 ~ 2026-12-10 | 28 | 102.1MB | - | 미확인 | 없음 |
 | bronze | `kasi_holidays` | 한국천문연구원 특일 정보(공휴일) | 2023 ~ 2027 | 5 | 9.8KB | - | 미확인 | 없음 |
 | bronze | `gbis_past_arrival_3103` | 경기버스정보 과거 도착기록 (3103번, 회차 전후 9개 정류장) | 2026-11-25 ~ 2026-11-30 | 6 | 214.5KB | - | 경기버스정보 이용약관상 상업적 이용·무단 배포 금지 | 없음 |
 | bronze | `seoul_living_move_sample` | 수도권 생활이동 (출도착 행정동별 수단), 하루치 표본 | 2026-10-29 하루 | 1 | 87.3MB | - | 분석 결과물 이용 가능(출처 표시), 원본 재배포·유상 제공 금지 | 없음 |
 | bronze | `web_incident_report` | 광역버스 이용 문제 경험담·현장 기사 요지 (웹 수집) | 2023-12 ~ 2026-12 작성분 | 1 | 5.7KB | - | 원문은 각 출처 저작권. 요지만 저장하고 원문은 저장하지 않음 | 없음(작성자 정보 저장 안 함) |
 | bronze | `web_event_calendar` | 수도권 교통 사건 달력 (파업·준법투쟁·시위·폭설·수능·정책·고속도로 사고) | 2023-12-21 ~ 2026-12-10(예고) | 1 | 11.5KB | - | 사실 정보만 요약 | 없음 |
 | bronze | `web_university_calendar` | 경기 남부 대학 학사일정 (개강·시험·종강·계절학기) | 2023-03 ~ 2027-01 | 1 | 18.9KB | - | 사실 정보 | 없음 |
-| silver | `calendar_day` | 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건) | 2023-12-01 ~ 2026-12-31 | 1 | 13.8KB | 1,127 | - | 없음 |
+| silver | `calendar_day` | 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건) | 2023-12-01 ~ 2027-12-31 | 1 | 16.0KB | 1,492 | - | 없음 |
+| bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 2 | 21.0MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 55.5KB | 3,249 | - | 없음(차량번호 없음, vehId만) |
+| gold | `live_label` | 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017) | 2026-12-10 ~ 2026-12-11 | 2 | 25.4KB | 21 | - | 없음(차량번호 없음, vehId만) |
 
 ## 상세
 
@@ -178,3 +181,49 @@
 | `univ_week` | 개강 후 주차 |
 | `ev_*` | 시행된 사건(파업·준법·시위·폭설·수능·고속도로·행사 통제·정책 변경) |
 | `events_cancelled` | 철회·보류·예고된 사건 종류 |
+
+### `live_raw_vm`
+
+- **위치**: `data/lake/raw/live_vm/*.jsonl`
+- **형식**: JSONL(요청 1건 = 1줄)
+- **출처**: gs://transportacle-raw-1/raw (경기도 버스위치·도착 API 원본, VM 22:15 백업)
+- **다시 받기**: uv run --group model models/predict_daily.py (gcloud storage rsync)
+
+### `prediction_m2`
+
+- **위치**: `data/lake/gold/prediction_m2/service_date=*/rows.parquet`
+- **형식**: parquet
+- **단위**: 응답 × 닿은 편 1행
+- **키**: `pred_at`, `trip_key`
+- **만드는 명령**: uv run --group model models/predict_daily.py
+- **입력**: `live_raw_vm`, `kma_asos_hourly`, `calendar_day`
+
+| 열 | 뜻 |
+|---|---|
+| `trip_key` | YYYY-MM-DD:veh:trip_no (S-4가 정답과 짝짓는 편 키) |
+| `status` | 예측 또는 제외 사유 |
+| `p_raw_rt, p_cal_rt` | 날씨를 실시간 결측 규칙으로 채운 확률(S-5 판정) |
+| `p_raw, p_cal` | 관측 날씨로 낸 확률(참고) |
+| `te_b1` | 기준선 |
+| `wx_missing` | 수신 시각 직전 정시 날씨 없음 |
+| `eta_source` | ETA 조회 출처 칸·인접10·인접20·인접30·정류장·없음(칸 외는 대체 행, 결정 0018). ETA 조회 전 제외 행은 null |
+| `eta_cell_n` | 원래 칸(정류장, 응답 수신 시각의 10분 칸)의 학습 표본 n, 칸이 없으면 0, 조회 전 제외 행은 null |
+| `eta_min` | 고른 ETA 분(5분 하한 적용 전). 없음과 조회 전 제외 행은 null |
+
+### `live_label`
+
+- **위치**: `data/lake/gold/live_label/service_date=*/labels.parquet`
+- **형식**: parquet
+- **단위**: 편 1행 (정답 제외 사유도 같은 행에 status로 남김)
+- **키**: `trip_key`
+- **만드는 명령**: uv run --group model models/live_label.py
+- **입력**: `live_raw_vm`, `prediction_m2`
+
+| 열 | 뜻 |
+|---|---|
+| `trip_key` | YYYY-MM-DD:veh:trip_no (prediction_m2와 같은 편 키) |
+| `status` | 정답 또는 제외 사유(목표 앞 관측 없음, 승차 정류장 미관측, 수집 공백 등) |
+| `y` | status = 정답일 때만, seat_before ≤ 1 |
+| `seat_before, before_station_seq` | 화랑공원 첫 관측 전 마지막 31~33 빈자리와 그 stationSeq |
+| `seat_target_first, n_target` | 화랑공원 첫 관측 값과 관측 횟수(진단용, y에 안 씀) |
+| `has_prediction` | prediction_m2에 같은 편의 status='예측' 행이 있음 |

@@ -13,7 +13,7 @@ import json
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -36,6 +36,8 @@ FIRST_STOP_IDS = (216000053, 216000670, 216000156, 216000349, 216000386, 2170001
 TARGET = fr.TARGET_STOP_INDEX
 TARGET_ID = fr.TARGET_STOP_ID
 MIN_ETA, MAX_ETA = 5, 45
+MIN_ETA_N = 5  # ETA 칸 최소 표본(결정 0018). 칸 n이 이보다 작으면 대체한다
+ETA_NEIGHBOR = (10, 20, 30)  # 대체 단계: 같은 정류장의 slot ± d분 칸(d 순서대로)
 ROUTE = int(ROUTE_ID)
 
 
@@ -57,7 +59,13 @@ class Bundle:
         cap = pd.read_parquet(MODEL_DIR / "cap.parquet")
         self.cap = dict(zip(cap.vehicle_key.astype(int), cap.cap.astype(float)))
         eta = pd.read_parquet(MODEL_DIR / "eta.parquet")
-        self.eta = {(int(s), str(t)): float(m) for s, t, m in zip(eta.stop_index, eta.slot, eta.eta_min)}
+        self.eta = {(int(s), str(t)): (float(m), int(n)) for s, t, m, n in
+                    zip(eta.stop_index, eta.slot, eta.eta_min, eta.n)}  # (정류장, 칸) -> (분 중앙값, 표본 n)
+        self.eta_stop = {}  # 정류장 -> n >= MIN_ETA_N 칸 분 값들의 중앙값(대체 마지막 단계)
+        for s in {k[0] for k in self.eta}:
+            vals = [m for (ss, _), (m, n) in self.eta.items() if ss == s and n >= MIN_ETA_N]
+            if vals:
+                self.eta_stop[s] = float(np.median(vals))
         cal = duckdb.sql(f"SELECT * FROM read_parquet('{CALENDAR}')").df()
         cal["date"] = pd.to_datetime(cal["date"]).dt.date
         self.cal = {r["date"]: r for r in cal.to_dict("records")}
@@ -153,11 +161,39 @@ class Trip:
     reason: str = "관측 없음"
 
 
+def _hhmm(m):
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def eta_lookup(b, idx, t):
+    """서빙 ETA 조회(결정 0018). 반환: (eta_source, 원래 칸 n, 고른 ETA 분 또는 None).
+    칸(n >= MIN_ETA_N) -> 같은 정류장 ±10·±20·±30분 칸(n >= MIN_ETA_N, 양쪽이면 평균) -> 같은 정류장 칸 값 중앙값 -> 없음."""
+    slot = fr.slot_of(t)
+    cell = b.eta.get((idx, slot))
+    cell_n = cell[1] if cell else 0
+    if cell and cell[1] >= MIN_ETA_N:
+        return "칸", cell_n, cell[0]
+    m = int(slot[:2]) * 60 + int(slot[3:])
+    for d in ETA_NEIGHBOR:
+        vals = []
+        for mm in (m - d, m + d):
+            c = b.eta.get((idx, _hhmm(mm))) if 0 <= mm < 1440 else None
+            if c and c[1] >= MIN_ETA_N:
+                vals.append(c[0])
+        if vals:
+            return f"인접{d}", cell_n, float(np.mean(vals))
+    if idx in b.eta_stop:
+        return "정류장", cell_n, b.eta_stop[idx]
+    return "없음", cell_n, None
+
+
 class Replay:
-    def __init__(self, bundle):
+    def __init__(self, bundle, every=False):
         self.b = bundle
+        self.every = every  # True면 응답마다 닿은 편 전부를 판정한다(record). 기본값은 편당 첫 예측 1회(serve)
         self.cur = {}
         self.trips = []
+        self.eta_info = None  # 마지막 _evaluate의 ETA 조회 결과(없으면 None). every=True의 feed가 행에 붙인다
 
     def _finish(self, trip):
         self.trips.append(trip)
@@ -186,9 +222,16 @@ class Replay:
                 trip.passed |= idx >= TARGET
             if trip.start is None and sid in FIRST_STOP_IDS:
                 trip.start = t
-            touched[veh] = (trip, idx)
+            touched[veh] = (trip, idx, seq)
+        if self.every:
+            out = []
+            for veh, (trip, idx, seq) in touched.items():
+                reason, feats = self._evaluate(trip, t, idx, veh)
+                trip.reason = reason or "예측"
+                out.append((trip, idx, seq, trip.reason, feats, self.eta_info))
+            return out
         rows = []
-        for veh, (trip, idx) in touched.items():
+        for veh, (trip, idx, _seq) in touched.items():
             if trip.pred is None:
                 reason, feats = self._evaluate(trip, t, idx, veh)
                 trip.reason = reason or "예측"
@@ -199,13 +242,15 @@ class Replay:
 
     def _evaluate(self, trip, t, idx, veh):
         b = self.b
+        self.eta_info = None  # 조회 전 제외 행은 ETA 열이 null
         if trip.start is None:
             return "편 첫 정류장 미관측", None
         if idx is None:
             return "현재 정류장 미매핑", None
         if trip.passed:
             return "목표 정류장 통과", None
-        eta = b.eta.get((idx, fr.slot_of(t)))
+        src, cell_n, eta = eta_lookup(b, idx, t)
+        self.eta_info = {"eta_source": src, "eta_cell_n": cell_n, "eta_min": eta}
         if eta is None:
             return "ETA 키 없음", None
         if eta > MAX_ETA:
@@ -325,6 +370,103 @@ def serve(lines, t_from=None, t_to=None, bundle=None):
         r["pred_at"] = str(r["pred_at"])
         r["trip_start"] = str(r["trip_start"])
     return {"summary": summary, "rows": rows}
+
+
+def _calibrate(b, conds, p):
+    """조건별 재보정(serve와 같은 규칙: recal(cond).predict)."""
+    out = np.empty(len(p), dtype="float64")
+    for c in np.unique(conds):
+        m = conds == c
+        out[m] = b.recal(c).predict(p[m])
+    return out
+
+
+RECORD_COLUMNS = ["service_date", "pred_at", "veh", "trip_no", "trip_key", "trip_start", "target_stop_id",
+                  "target_stop_index", "cur_stop_index", "station_seq", "status", "lead_min", "seat_lead", "rem_lead",
+                  "p_raw_rt", "p_cal_rt", "p_raw", "p_cal", "te_b1", "cond", "wx_missing",
+                  "eta_source", "eta_cell_n", "eta_min"]  # 뒤 3열: ETA 조회 출처·칸 n·고른 ETA(결정 0018, 설계 0009)
+
+
+def record(lines, bundle, service_date):
+    """하루 원본을 응답마다 재생해 (응답 × 닿은 편)당 한 행을 만든다(설계 0007 선택 6·10, 열 표).
+    행은 확률("예측") 또는 제외 사유다. 확률은 관측 날씨 값(p_raw·p_cal)과 날씨를 결측 규칙으로 바꾼 값(p_raw_rt·p_cal_rt)을 둘 다 낸다.
+    정답(y)은 넣지 않는다. 반환: (rows DataFrame, 요약 dict)."""
+    b = bundle
+    recs, stats = responses(lines)
+    rep = Replay(b, every=True)
+    out = []  # 행마다 dict (feats는 확률 계산 뒤 지운다)
+    resp_bus = resp_rec = resp_prob = 0
+    for resp_no, (t, buses) in enumerate(recs):
+        resp_bus += bool(buses)
+        items = rep.feed(t, buses)
+        resp_rec += bool(items)
+        resp_prob += any(item[3] == "예측" for item in items)
+        for trip, idx, seq, status, feats, eta in items:
+            out.append({"resp": resp_no, "trip": trip, "t": t, "idx": idx, "seq": seq, "status": status,
+                        "feats": feats, "wx_missing": fr.weather_hour_key(t) not in b.weather, "eta": eta})
+    assert len({(r["resp"], r["trip"].veh, r["trip"].no) for r in out}) == len(out), "응답 안 편당 한 행이 아님"
+
+    prob = [i for i, r in enumerate(out) if r["status"] == "예측"]
+    probs = {k: np.full(len(out), np.nan) for k in ("p_raw", "p_cal", "p_raw_rt", "p_cal_rt")}
+    conds = np.empty(len(out), dtype=object)
+    if prob:
+        X = pd.DataFrame([out[i]["feats"] for i in prob])
+        X_rt = X.assign(rain_mm=0.0, snow_cm=0.0, temp_c=np.nan)  # 실시간 결측 규칙(결정 0011): 비 0·적설 0·기온 NaN
+        c = recalibrate.condition(X).to_numpy()
+        p_raw = b.model.predict(_model_frame(X, b))
+        p_raw_rt = b.model.predict(_model_frame(X_rt, b))
+        vals = {"p_raw": p_raw, "p_raw_rt": p_raw_rt, "p_cal": _calibrate(b, c, p_raw), "p_cal_rt": _calibrate(b, c, p_raw_rt)}
+        idx = np.array(prob)
+        for k, v in vals.items():
+            assert np.all((v >= 0) & (v <= 1)), f"{k}가 0~1 밖"
+            probs[k][idx] = v
+        conds[idx] = c
+
+    rows = []
+    for i, r in enumerate(out):
+        trip, f, ok = r["trip"], r["feats"] or {}, r["status"] == "예측"
+        e = r["eta"] or {}  # ETA 조회를 한 행만 값이 있다(편 미관측·매핑 실패 등 조회 전 제외는 null)
+        rows.append({
+            "service_date": service_date, "pred_at": r["t"].astimezone(UTC), "veh": trip.veh, "trip_no": trip.no,
+            "trip_key": f"{service_date.isoformat()}:{trip.veh}:{trip.no}",
+            "trip_start": trip.start.astimezone(UTC) if trip.start else None,
+            "target_stop_id": TARGET_ID, "target_stop_index": TARGET, "cur_stop_index": r["idx"],
+            "station_seq": r["seq"], "status": r["status"],
+            "lead_min": f.get("lead_min") if ok else np.nan, "seat_lead": f.get("seat_lead") if ok else np.nan,
+            "rem_lead": f.get("rem_lead") if ok else np.nan,
+            "p_raw_rt": probs["p_raw_rt"][i], "p_cal_rt": probs["p_cal_rt"][i],
+            "p_raw": probs["p_raw"][i], "p_cal": probs["p_cal"][i],
+            "te_b1": f.get("te_b1", np.nan) if ok else np.nan, "cond": conds[i], "wx_missing": r["wx_missing"],
+            "eta_source": e.get("eta_source"), "eta_cell_n": e.get("eta_cell_n"), "eta_min": _num(e.get("eta_min")),
+        })
+    df = pd.DataFrame(rows, columns=RECORD_COLUMNS)
+    df = df.astype({"veh": "int64", "trip_no": "int32", "target_stop_id": "int64", "target_stop_index": "int32",
+                    "station_seq": "int32", "cur_stop_index": "Int32", "wx_missing": bool, "eta_cell_n": "Int32"})
+    looked = df.eta_source.notna()  # ETA 조회를 한 행
+    alt = looked & ~df.eta_source.isin(["칸", "없음"])  # 대체 행(결정 0018 선택 3·5)
+    is_prob = df.status == "예측"
+    thin = {(r["idx"], fr.slot_of(r["t"])) for r in out if r["eta"] and 1 <= r["eta"]["eta_cell_n"] < MIN_ETA_N}
+    summary = {
+        "ETA 최소 표본": MIN_ETA_N,
+        "대체 확률 행 수": int((alt & is_prob).sum()),
+        "대체 확률 행 비율": round(float((alt & is_prob).sum()) / len(prob), 6) if len(prob) else None,
+        "대체 행 수(전체 상태)": int(alt.sum()),
+        "ETA 출처별 행 수": dict(Counter(df.eta_source[looked])),
+        "ETA 출처별 확률 행 수": dict(Counter(df.eta_source[looked & is_prob])),
+        "표본 부족 칸 수(이날 조회)": len(thin),
+        "입력 줄 제외": dict(stats),
+        "버스 응답 수": resp_bus,
+        "기록 응답 수": resp_rec,
+        "확률 행 있는 응답 수": resp_prob,
+        "행 수": len(df),
+        "확률 행 수": len(prob),
+        "편 수": int(df.trip_key.nunique()) if len(df) else 0,
+        "제외 사유별 행 수": dict(Counter(df.status)),
+        "날씨 결측 행 수": int((df.wx_missing & (df.status == "예측")).sum()),
+        "날씨 결측 행 수(전체)": int(df.wx_missing.sum()),
+        "달력 제외 행 수": int((df.status == "달력 행 없음").sum()),
+    }
+    return df, summary
 
 
 def main():

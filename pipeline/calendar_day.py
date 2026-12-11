@@ -22,7 +22,7 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "lake" / "raw"
 OUT = ROOT / "data" / "lake" / "silver" / "calendar_day" / "data.parquet"
-START, END = date(2023, 12, 1), date(2026, 12, 31)
+START, END = date(2023, 12, 1), date(2027, 12, 31)
 UNIV_REF = "아주"  # 수원. 2023~2026 학사일정을 공식 페이지에서 모두 확인한 학교
 LONG_BREAK = 3  # 쉬는 날이 이만큼 이어지면 '연휴'로 본다
 
