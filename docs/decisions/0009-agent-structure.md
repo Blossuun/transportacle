@@ -2,7 +2,7 @@
 
 > 안내: 훅 구현(판정·설치 방식)은 `docs/decisions/0010-agent-general-install.md`로 옮겼다. 이 프로젝트의 `.claude/hooks/`는 `.claude/hooks-old/`로 옮겨졌고, 판정은 `~/.claude/hooks/` 일반판이 한다.
 
-- **상태**: 일부 대체됨 (훅 구현은 0010)
+- **상태**: 일부 대체됨 (훅 구현은 0010), 일부 대체됨(0016) (reviewer 입력을 기준 문서 묶음으로)
 - **결정자**: 사용자
 
 ## 배경

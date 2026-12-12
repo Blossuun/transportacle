@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "write_rules": {},
+  "code_paths": [".claude/", ".py", ".sql", ".yaml", ".yml", ".sh", ".ps1", ".js", ".ts"],
+  "record_paths": ["docs/", "TASKS.md", "CLAUDE.md"]
+}
