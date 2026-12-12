@@ -9,3 +9,7 @@ __pycache__/
 # 학습 도구 부산물·임시 폴더
 catboost_info/
 .tmp/
+
+# Claude Code 개인 설정
+.claude/settings.local.json
+CLAUDE.local.md
