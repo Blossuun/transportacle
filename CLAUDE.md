@@ -125,3 +125,16 @@ uv run models/features.py window full && uv run --group model models/lead_time.p
 - 일일 호출 한도(포털 표기, 개발계정): 경기도 버스위치·도착과 국토부 혼잡도 1,000건, 기상청 ASOS와 특일 정보 10,000건.
 - `m.gbis.go.kr`의 내부 주소는 공식 API가 아니며, 추가 호출이 권한 검사에서 거부된 적이 있다. 사용자 확인 없이 호출하지 않는다.
 - 경기데이터드림(`data.gg.go.kr`, `openapi.gg.go.kr`)은 curl 접속을 보안 정책으로 차단했다. 우회하지 않는다.
+
+## 개발 방식
+- 이 프로젝트는 incremental-build 스킬로 진행한다. 개발 요청을 받으면 그 스킬을 따른다
+- 한 세션에 기능 하나. 기능 목록은 feature_list.json, 진행 기록은 progress.md. 목표·제약은 SPEC.md
+- `TASKS.md`는 2026-12-13까지의 계획·근거 보관 문서다. 남은 작업의 기준은 feature_list.json이다
+- 하위 에이전트는 쓰지 않는다
+- 같은 방식으로 2번 실패하면 멈추고 원인 분석과 대안을 보고한다
+- SPEC.md의 고정 제약만 한계로 본다
+
+## 검증 명령
+- 환경 준비·기본 시험: `powershell -ExecutionPolicy Bypass -File init.ps1`
+- 시험: `uv run python -m unittest discover -s tests`
+- 린트: `uvx ruff check .`
