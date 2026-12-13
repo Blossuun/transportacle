@@ -81,6 +81,9 @@
 | [경기도교통정보센터 상시속도](https://gits.gg.go.kr/gtdb/web/trafficDb/trafficSpeed/alwaysSpeed.do) | 주요도로 통행속도, 매일 갱신 표기. 기간·다운로드 방법 미확인 | 원시데이터 자료실 확인 필요 |
 | [국가교통정보센터](https://www.its.go.kr) | 과거 소통 이력(검색 요약) | 인증서 오류로 접속 실패(2026-12-05) |
 | [교통카드 빅데이터 시스템](https://www.stcis.go.kr/wps/openapi/devsvc/openApiDevList.do) | 교통카드 API 목록(검색 요약) | 원문 미확인 |
+| 웹 검색: "버스 사라짐" 후기(12-13) | 광역버스 도착정보가 사라진 후기를 노선 고르기 근거로 쓸 수 있는지 검색 6회. 노선을 밝힌 2023-12 이후 사라짐 후기는 거의 없음. 나온 것: 경기버스 앱 리뷰(2025-12, 노선 미상), [gbus 3800번 민원](https://www.gbus.or.kr/lost-items-and-civil-complaints-consultation/report-traffic-inconvenience?tpf=board%2Fview&board_code=5&code=165377)(도착 예측 8분 → 30~40분 대기), [2026-01 서울 파업 차고지 대기](https://www.khan.co.kr/article/202601131910001)(파업 사건) | 노선별 근거로는 부족. 사라짐은 실측(도착 API)으로 잰다 |
+| 경기도 도착 API, 서울 정류장(12-13) | 남대문세무서·명동성당·합정역·신사역·매헌시민의숲·양재역 stationId로 호출해 경기 노선 도착 정보가 옴(resultCode 0) | F025 3단계 확인 |
+| [경기버스운송사업조합 교통불편신고](https://gbus.or.kr/lost-items-and-civil-complaints-consultation/report-traffic-inconvenience) | 노선 번호가 적힌 공개 민원 게시판(업체 답변 포함). 도착정보·차고지 대기·무정차 민원을 노선별로 셀 수 있을 것으로 보임 | 게시판 수집은 사용자 승인 뒤. 이용 조건·robots 미확인 |
 
 ## 관련 문서
 
