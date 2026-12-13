@@ -84,15 +84,77 @@
     "passes": true
   },
   {
-    "id": "F008",
-    "category": "user",
-    "tasks_ref": "S-3a-1",
-    "description": "VM 사양을 e2-standard-2로 올리고, VM에서 Bundle 적재와 조회 한 번의 최대 메모리를 재 판정선(M + C + O ≤ 0.9 × MemTotal) 안인지 판정한다",
+    "id": "F019",
+    "category": "infra",
+    "tasks_ref": "결정 0024 결정 6",
+    "description": "infra/에 Terraform(GCS 상태 백엔드)을 두고 기존 VM collector·버킷 transportacle-raw-1을 import해 코드로 관리한다",
     "steps": [
-      "사용자가 docs/design/0012-vm-serving-memory.md '사용자 절차 (S-3a-1)' 0~9를 22:30~15:30 KST에 실행하고 출력을 준다",
-      "VM 업로드 사본의 sha256sum -c가 34개 OK, exit 0인지 확인한다",
-      "findings에 MemTotal·M(3회 최댓값)·C·O·판정선·판정이 수치로 적혔는지 확인한다",
-      "측정 기간 수집기 재시작이 사양 변경 1쌍뿐이고 그날 위치 응답이 360줄인지 확인한다"
+      "terraform init이 GCS 백엔드로 성공하는지 확인한다",
+      "import 뒤 terraform plan이 변경 0(No changes)인지 확인한다",
+      "저장소에 상태 파일·키·tfvars 비밀값이 커밋되지 않았는지 git ls-files로 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F020",
+    "category": "core",
+    "tasks_ref": "결정 0024 결정 2",
+    "description": "수집기가 응답마다 원본을 Pub/Sub 토픽에 발행한다(표준 라이브러리 REST, 메타데이터 토큰). 로컬 jsonl 쓰기는 유지하고 발행 실패가 수집을 멈추지 않는다",
+    "steps": [
+      "토픽·발행 권한을 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "collect.py --once --out <임시 폴더>로 발행 1건이 구독에서 받아지는지 확인한다",
+      "발행 엔드포인트를 막은 상태에서 --once가 로컬 파일을 쓰고 종료 코드 0인지 확인한다",
+      "다음 수집일 하루 발행 성공 수와 로컬 jsonl 줄 수가 같은지 확인한다",
+      "unittest가 모두 OK인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F021",
+    "category": "core",
+    "tasks_ref": "결정 0024 결정 3",
+    "description": "Pub/Sub → Cloud Storage 구독으로 버킷에 원본을 쌓고, 하루 병행해 줄 수가 같으면 22:15 rsync 타이머를 끈다",
+    "steps": [
+      "Cloud Storage 구독을 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "병행한 날 구독 파일 줄 합(같은 api·같은 분 중복 제거 뒤)이 VM 로컬 jsonl 줄 수와 같은지 확인한다",
+      "타이머를 끈 뒤 systemctl is-enabled collector-backup.timer가 disabled인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F022",
+    "category": "core",
+    "tasks_ref": "결정 0024 결정 3",
+    "description": "예측 기록(predict_daily)과 정답(live_label)이 Cloud Storage 구독 파일을 requested_at 기준 날짜별로 모아 읽는다",
+    "steps": [
+      "병행한 날 구독 파일로 만든 prediction_m2 행이 rsync 원본으로 만든 것과 같은지(행 수·편 키·p_cal 합) 확인한다",
+      "live_label 상태별 편 수가 두 입력에서 같은지 확인한다",
+      "unittest가 모두 OK인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F008",
+    "category": "infra",
+    "tasks_ref": "S-3a-1, 결정 0024 결정 4",
+    "description": "별도 서빙 VM을 Terraform으로 만들고, 그 VM에서 Bundle 적재와 조회 한 번의 최대 메모리를 재 사양을 정한다(판정선 M + O ≤ 0.9 × MemTotal, 수집기 없음)",
+    "steps": [
+      "서빙 VM을 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "업로드 사본 sha256sum -c가 OK 34, exit 0인지 확인한다",
+      "findings에 MemTotal·M(적재 1회, 조회 3회 최댓값)·O·판정선·판정이 수치로 적혔는지 확인한다",
+      "측정 동안 수집기 VM collector의 재시작 0, 그날 위치 응답 360줄인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F023",
+    "category": "core",
+    "tasks_ref": "결정 0024 결정 4",
+    "description": "서빙 VM이 서빙용 구독을 받아 실시간 편 상태를 유지하고, 재시작하면 버킷 당일 원본을 재생한 뒤 구독으로 이어 받는다",
+    "steps": [
+      "수집 중 서빙 VM의 편 번호가 같은 시각 trip_logic.replay(로컬 원본) 결과와 불일치 0인지 확인한다",
+      "수집 중 서빙 프로세스를 재시작해 재시작 전후 편 번호 불일치 0인지, 복구 시간이 몇 초인지 적는다",
+      "중복 메시지를 넣어도 편 수가 같은지 확인한다"
     ],
     "passes": false
   },
@@ -112,12 +174,13 @@
   {
     "id": "F010",
     "category": "core",
-    "tasks_ref": "S-9",
-    "description": "VM에서 매일 수집이 끝난 뒤 전날 예측 기록(prediction_m2)과 정답(live_label)이 사람 손 없이 쌓인다",
+    "tasks_ref": "S-9, 결정 0024 결정 5",
+    "description": "Cloud Run Job을 Cloud Scheduler로 매일 돌려 전날 예측 기록(prediction_m2)과 정답(live_label)이 사람 손 없이 쌓인다",
     "steps": [
-      "VM 타이머(또는 cron) 설정과 실행 로그 위치를 확인한다",
+      "Job·스케줄러를 Terraform으로 만들고 plan·apply 결과를 적는다",
       "사람이 실행하지 않은 5일 연속으로 날짜마다 prediction_m2·live_label 산출물이 생겼는지 확인한다",
-      "날짜별 원본 응답 수와 예측 기록 응답 수가 같은지 확인한다"
+      "날짜별 원본 응답 수와 예측 기록 응답 수가 같은지 확인한다",
+      "실패한 날 Job 실행 기록에서 원인을 찾을 수 있는지 확인한다"
     ],
     "passes": false
   },
@@ -150,11 +213,11 @@
     "id": "F013",
     "category": "core",
     "tasks_ref": "S-16",
-    "description": "개발계정 일일 1,000건 한도 안에서 호출을 줄이는 방법과 운영계정 전환 조건을 정해 노선·정류장 확장이 막히지 않게 한다",
+    "description": "위치·도착 API 운영계정 한도(기능별 일일 10,000, 실호출 적용 미확인)를 실호출로 확인하고, 노선·정류장 확장에 쓸 호출 계획을 정한다",
     "steps": [
-      "운영계정 절차·조건·비용 표를 적는다(확인 못 한 칸은 미확인)",
+      "운영 키가 개발 키와 같은지, 실호출에 운영 한도가 적용되는지 호출 로그로 확인해 적는다(키 값은 적지 않음)",
       "도착 호출 제외 안과 간격 솎기 안 각각의 12-10·12-11 정답 편 수 변화를 수치로 적는다",
-      "선택안 적용 뒤 하루 요청 수가 한도 이하인지 수집 로그로 확인한다"
+      "추가 가능 노선 수 = 한도 여유 ÷ 노선당 요청 수를 수치로 적는다"
     ],
     "passes": false
   },
@@ -174,11 +237,11 @@
   {
     "id": "F015",
     "category": "core",
-    "tasks_ref": "S-3a",
-    "description": "VM에서 조회 로직을 HTTP API로 열어 폰에서 부를 수 있게 한다",
+    "tasks_ref": "S-3a, 결정 0024 결정 4",
+    "description": "서빙 VM에서 조회 로직을 HTTP API로 열어 폰에서 부를 수 있게 한다",
     "steps": [
-      "VM에서 API를 띄우고 PC에서 curl로 불러 live_lookup --json과 같은 편별 시각·확률이 오는지 비교한다",
-      "VM 응답 수신 → API 응답 지연 20건의 중앙값·최댓값을 findings에 적는다",
+      "서빙 VM에서 API를 띄우고 PC에서 curl로 불러 live_lookup --json과 같은 편별 시각·확률이 오는지 비교한다",
+      "원본 응답 수신 → API 응답 지연 20건의 중앙값·최댓값을 findings에 적는다",
       "인증 없는 외부 접근 범위(열린 포트·주소)를 확인해 적는다"
     ],
     "passes": false
@@ -196,14 +259,28 @@
     "passes": false
   },
   {
+    "id": "F024",
+    "category": "infra",
+    "tasks_ref": "결정 0024 결정 4",
+    "description": "서빙을 Cloud Run(최소 인스턴스 1)으로 옮기고, 같은 복구 규칙으로 편 상태를 유지한다",
+    "steps": [
+      "Cloud Run 서비스를 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "같은 시각 서빙 VM과 Cloud Run 응답의 편별 시각·확률이 같은지 확인한다",
+      "인스턴스 재시작 뒤 편 번호 불일치 0인지 확인한다",
+      "서빙 VM을 내리고 Terraform에서 지운 뒤 plan 변경 0인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
     "id": "F017",
     "category": "user",
-    "tasks_ref": "결정 0021 결정 3",
-    "description": "크레딧 만료 전에 유료 전환 여부를 정하고, VM을 판정선 안의 가장 작은 사양으로 내려 수집·예측이 멈추지 않게 한다",
+    "tasks_ref": "결정 0024",
+    "description": "크레딧 만료 전에 유료 전환 여부를 정하고, 수집기 VM이 e2-micro(무료 등급)로 남았는지와 서빙·배치·Pub/Sub 월 비용을 확인해 수집·예측이 멈추지 않게 한다",
     "steps": [
       "크레딧 만료일과 유료 전환 여부를 콘솔에서 확인해 적는다",
-      "F009 뒤 값으로 판정선 안인 가장 작은 E2 사양을 계산한다",
-      "사양 변경 뒤 수집기 가동과 그날 위치 응답 360줄, API 응답을 확인한다"
+      "Terraform plan으로 수집기 VM이 e2-micro인지 확인한다",
+      "서빙·배치·Pub/Sub·버킷의 지난 달 청구 금액을 역할별로 적는다",
+      "전환 뒤 수집기 가동과 그날 위치 응답 360줄, API 응답을 확인한다"
     ],
     "passes": false
   },
