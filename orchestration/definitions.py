@@ -78,14 +78,26 @@ def live_label(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata={k: s[k] for k in ("편 수", "정답 편 수", "정답 붙은 편 수")})
 
 
-@dg.asset(partitions_def=daily, group_name="daily", deps=[live_label], kinds={"gcs"})
+@dg.asset(partitions_def=daily, group_name="daily", deps=[live_label], kinds={"parquet"})
+def quality(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+    """날짜별 품질 지표·경고(gold/quality, F029·결정 0030). 경고는 로그 WARNING이고 단계는 성공한다."""
+    d = context.partition_key
+    _cli(context, "models/quality_daily.py", "--date", d)
+    s = _read_summary(GOLD / f"quality/service_date={d}/summary.json")
+    for c in s["checks"]:
+        if c["state"] == "경고":
+            context.log.warning(json.dumps(c, ensure_ascii=False))
+    return dg.MaterializeResult(metadata={c["check"]: c["state"] for c in s["checks"]})
+
+
+@dg.asset(partitions_def=daily, group_name="daily", deps=[quality], kinds={"gcs"})
 def gold_sync(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-    """그날 예측 기록·정답 폴더를 버킷 lake/gold/로 동기화(배치 VM만). GOLD_BUCKET이 없으면(PC) 건너뛴다."""
+    """그날 예측 기록·정답·품질 폴더를 버킷 lake/gold/로 동기화(배치 VM만). GOLD_BUCKET이 없으면(PC) 건너뛴다."""
     d = context.partition_key
     if not GOLD_BUCKET:
         return dg.MaterializeResult(metadata={"skipped": "GOLD_BUCKET 없음(PC)"})
     done = []
-    for name in ("prediction_m2", "live_label"):
+    for name in ("prediction_m2", "live_label", "quality"):
         src, dst = GOLD / name / f"service_date={d}", f"{GOLD_BUCKET}/{name}/service_date={d}"
         p = subprocess.run(["gcloud", "storage", "rsync", "--recursive", "--delete-unmatched-destination-objects",
                             str(src), dst], capture_output=True, text=True)
@@ -113,5 +125,5 @@ daily_job = dg.define_asset_job("daily_batch", selection=dg.AssetSelection.group
 # 수집 끝(22:00 KST) 뒤 보관 지연(최대 5분)을 넘겨 22:30에 그날 파티션을 실행한다
 daily_schedule = dg.build_schedule_from_partitioned_job(daily_job, hour_of_day=22, minute_of_hour=30)
 
-defs = dg.Definitions(assets=[raw_day, prediction_m2, live_label, gold_sync], asset_checks=[raw_vs_prediction],
+defs = dg.Definitions(assets=[raw_day, prediction_m2, live_label, quality, gold_sync], asset_checks=[raw_vs_prediction],
                       jobs=[daily_job], schedules=[daily_schedule])

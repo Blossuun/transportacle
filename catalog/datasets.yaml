@@ -291,3 +291,19 @@ datasets:
       seat_target_first, n_target: 화랑공원 첫 관측 값과 관측 횟수(진단용, y에 안 씀)
       has_prediction: prediction_m2에 같은 편의 status='예측' 행이 있음
     pii: 없음(차량번호 없음, vehId만)
+  - id: quality
+    layer: gold
+    title: 날짜·정류장별 모델 품질 지표(10분 전 예측 대 실시간 정답, F029·결정 0030)
+    path: data/lake/gold/quality/service_date=*/metrics.parquet
+    format: parquet
+    grain: 날짜·노선·목표 정류장 1행 (경고 판정은 같은 폴더 summary.json의 checks)
+    keys: [service_date, route_id, target_stop_id]
+    time_column: service_date
+    produced_by: uv run --group model models/quality_daily.py
+    inputs: [prediction_m2, live_label]
+    columns:
+      n, pos, exp_pos: 정답 편 수, 만석 편 수, 예측 확률 합(기대 만석 수)
+      brier_m2, brier_te_b1: p_cal_rt와 조회표의 Brier
+      ece10: 10구간 보정 오차(기록용, 표본 적으면 흔들림)
+      spiegel_z: 그날 Spiegelhalter Z
+    pii: 없음

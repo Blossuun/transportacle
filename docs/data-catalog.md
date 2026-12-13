@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-13 17:33
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-13 20:51
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -15,7 +15,7 @@
 | bronze | `seoul_bus_stop_daily` | 서울 버스 노선별 정류장별 일별 승하차 | 2023-12 ~ 2026-10 (월 파일) | 35 | 4.7GB | - | 이용허락범위 제한 없음 | 없음 |
 | bronze | `seoul_bus_stop_hourly` | 서울 버스 노선별 정류장별 시간대별 승하차 (월 합계) | 2023-12 ~ 2026-10 (월 파일) | 35 | 498.6MB | - | 이용허락범위 제한 없음 | 없음 |
 | bronze | `seoul_subway_station_daily` | 서울 지하철 호선별 역별 일별 승하차 | 2023-12 ~ 2026-10 (월 파일) | 35 | 39.8MB | - | 미확인 | 없음 |
-| bronze | `kma_asos_hourly` | 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천) | 2023-12-01 ~ 2026-12-10 | 28 | 102.1MB | - | 미확인 | 없음 |
+| bronze | `kma_asos_hourly` | 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천) | 2023-12-01 ~ 2026-12-10 | 28 | 102.3MB | - | 미확인 | 없음 |
 | bronze | `kasi_holidays` | 한국천문연구원 특일 정보(공휴일) | 2023 ~ 2027 | 5 | 9.8KB | - | 미확인 | 없음 |
 | bronze | `gbis_past_arrival_3103` | 경기버스정보 과거 도착기록 (3103번, 회차 전후 9개 정류장) | 2026-11-25 ~ 2026-11-30 | 6 | 214.5KB | - | 경기버스정보 이용약관상 상업적 이용·무단 배포 금지 | 없음 |
 | bronze | `seoul_living_move_sample` | 수도권 생활이동 (출도착 행정동별 수단), 하루치 표본 | 2026-10-29 하루 | 1 | 87.3MB | - | 분석 결과물 이용 가능(출처 표시), 원본 재배포·유상 제공 금지 | 없음 |
@@ -23,11 +23,12 @@
 | bronze | `web_event_calendar` | 수도권 교통 사건 달력 (파업·준법투쟁·시위·폭설·수능·정책·고속도로 사고) | 2023-12-21 ~ 2026-12-10(예고) | 1 | 11.5KB | - | 사실 정보만 요약 | 없음 |
 | bronze | `web_university_calendar` | 경기 남부 대학 학사일정 (개강·시험·종강·계절학기) | 2023-03 ~ 2027-01 | 1 | 18.9KB | - | 사실 정보 | 없음 |
 | silver | `calendar_day` | 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건) | 2023-12-01 ~ 2027-12-31 | 1 | 16.0KB | 1,492 | - | 없음 |
-| bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 2 | 21.0MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 3 | 30.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
 | bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 174 | 2.4MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
 | bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 1 | 2.4MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
 | gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 54.4KB | 3,085 | - | 없음(차량번호 없음, vehId만) |
 | gold | `live_label` | 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017) | 2026-12-10 ~ 2026-12-11 | 2 | 25.4KB | 21 | - | 없음(차량번호 없음, vehId만) |
+| gold | `quality` | 날짜·정류장별 모델 품질 지표(10분 전 예측 대 실시간 정답, F029·결정 0030) | 2026-12-10 ~ 2026-12-11 | 2 | 3.2KB | 2 | - | 없음 |
 
 ## 상세
 
@@ -243,3 +244,19 @@
 | `seat_before, before_station_seq` | 화랑공원 첫 관측 전 마지막 31~33 빈자리와 그 stationSeq |
 | `seat_target_first, n_target` | 화랑공원 첫 관측 값과 관측 횟수(진단용, y에 안 씀) |
 | `has_prediction` | prediction_m2에 같은 편의 status='예측' 행이 있음 |
+
+### `quality`
+
+- **위치**: `data/lake/gold/quality/service_date=*/metrics.parquet`
+- **형식**: parquet
+- **단위**: 날짜·노선·목표 정류장 1행 (경고 판정은 같은 폴더 summary.json의 checks)
+- **키**: `service_date`, `route_id`, `target_stop_id`
+- **만드는 명령**: uv run --group model models/quality_daily.py
+- **입력**: `prediction_m2`, `live_label`
+
+| 열 | 뜻 |
+|---|---|
+| `n, pos, exp_pos` | 정답 편 수, 만석 편 수, 예측 확률 합(기대 만석 수) |
+| `brier_m2, brier_te_b1` | p_cal_rt와 조회표의 Brier |
+| `ece10` | 10구간 보정 오차(기록용, 표본 적으면 흔들림) |
+| `spiegel_z` | 그날 Spiegelhalter Z |
