@@ -1,5 +1,6 @@
 import argparse
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -20,6 +21,11 @@ TARGETS = [
 ]
 
 
+# 로그 공통 필드(결정 0026 보강 O1, docs/log-events.md): 어느 코드·어느 실행이 남긴 줄인지
+VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]  # VM은 Git 없이 배포하므로 파일 해시
+RUN_ID = datetime.now(KST).strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
+
+
 class JsonLinesHandler(logging.Handler):
     def emit(self, record):
         try:
@@ -28,6 +34,9 @@ class JsonLinesHandler(logging.Handler):
                 "at": now.isoformat(timespec="milliseconds"),
                 "level": record.levelname,
                 "event": record.getMessage(),
+                "service": record.name,
+                "version": VERSION,
+                "run_id": RUN_ID,
                 "pid": os.getpid(),
                 **getattr(record, "data", {}),
             }
@@ -77,10 +86,8 @@ def show_progress(name, done, total, left, note=""):
         f"[{'#' * filled}{'-' * (20 - filled)}] {ratio:4.0%} {done}/{total} | "
         f"남은 시간 {format_left(left)} (예상 종료 {finish:%H:%M}) {note}"
     )
-    if sys.stdout.isatty():
+    if sys.stdout.isatty():  # 터미널에서만 표시. systemd에서는 저널 잡음이라 찍지 않고 아래 파일만 갱신한다
         print(f"\r{line:<110}", end="", flush=True)
-    else:
-        print(line, flush=True)
     folder = ROOT / "data" / "progress"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.txt").write_text(f"{datetime.now(KST):%Y-%m-%d %H:%M:%S} {line}\n", encoding="utf-8")
@@ -307,7 +314,8 @@ def collect_once(key, out_dir, tag, publish=None, log=None):
             if time.monotonic() - started + delay + RETRY_TIMEOUT > MINUTE_BUDGET:
                 continue
             if log:
-                log.warning("retry", extra={"data": {"api": api, "attempt": attempts[i] + 1,
+                log.warning("retry", extra={"data": {"api": api, "requested_at": records[i]["requested_at"],
+                                                     "attempt": attempts[i] + 1,
                                                      "status": records[i]["status"], "error": records[i]["error"]}})
             time.sleep(delay)
             records[i] = fetch(key, api, path, params, tag, timeout=RETRY_TIMEOUT)
@@ -404,7 +412,8 @@ def run_window(key, args, log, start, end, publish):
             ok = kind is None
             failed += not ok
             log.log(logging.INFO if ok else logging.ERROR, "request", extra={"data": {
-                "api": r["api"], "status": r["status"], "resultCode": result_code(r), "kind": kind,
+                "api": r["api"], "requested_at": r["requested_at"], "status": r["status"],
+                "resultCode": result_code(r), "kind": kind,
                 "attempts": r.get("attempts", 1), "error": r["error"], "elapsed_ms": r["elapsed_ms"],
                 **({} if ok else {"body": (r["body"] or "")[:500]}),
             }})

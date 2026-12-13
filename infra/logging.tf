@@ -47,3 +47,19 @@ resource "google_storage_bucket_iam_member" "sink_writer" {
   role   = "roles/storage.objectCreator"
   member = google_logging_project_sink.vm_logs_to_gcs.writer_identity
 }
+
+# 로그 분석(결정 0026 보강 O2): 기본 로그 버킷을 Log Analytics로 올리고 BigQuery 연결 데이터셋을 만든다.
+# SQL로 로그를 조회한다(콘솔 Log Analytics 또는 BigQuery). 올린 뒤에는 되돌릴 수 없다.
+resource "google_logging_project_bucket_config" "default" {
+  project          = var.project
+  location         = "global"
+  bucket_id        = "_Default"
+  retention_days   = 30
+  enable_analytics = true
+}
+
+resource "google_logging_linked_dataset" "logs" {
+  link_id     = "transportacle_logs"
+  bucket      = google_logging_project_bucket_config.default.id
+  description = "Cloud Logging _Default 버킷 연결(읽기 전용)"
+}

@@ -38,6 +38,14 @@
 | 알림 | 텔레그램·디스코드 | 중간 함수 필요, 함수 장애 시 알림 불가 |
 | 알림 | 카카오톡 나에게 보내기 | OAuth 토큰 주기 갱신, 중간 함수, 운영 부담 큼 |
 
+## 보강 (2026-12-13, 사용자 "추천대로")
+로그 구조 점검(감시·디버그·추적·분석·AX) 뒤 더한 것.
+- **O1 로그 형식 통일**: 모든 로그에 `service`·`version`·`run_id`, 요청 로그에 `requested_at`. 추적 키는 `(api, requested_at)`. 이벤트 사전 `docs/log-events.md`. 진행 표시줄은 터미널에서만(저널 1시간 약 40%가 진행 표시줄이었다).
+- **O2 Log Analytics**: `_Default` 로그 버킷을 Log Analytics로 올리고 BigQuery 연결 데이터셋 `transportacle_logs`. 로그를 SQL로 조회한다(되돌릴 수 없음).
+- **O3 매일 자동 대조**: 일 배치(F010)가 수집·발행·보관·예측·정답 수를 대조해 지표로 남기고 어긋나면 P2.
+- 넣지 않음: 알림↔조치 기록 자동 연결(O4, 이 규모에선 이르다), 분산 추적 OpenTelemetry trace(O5, `(api, requested_at)` 키로 충분).
+- 방향(사용자 12-13): 나중에 Grafana 하나로 모든 구간을 감시한다. 그래서 구간마다 수치를 Cloud Monitoring 지표나 SQL로 조회 가능한 표로 남긴다.
+
 ## 남은 위험
 - Ops Agent의 e2-micro 메모리 사용량 미확인(설치 전후 측정으로 판정).
 - Cloud Monitoring 알림 정책 요금 미확인.

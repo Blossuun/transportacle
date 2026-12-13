@@ -2,6 +2,12 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F032 알림(이메일)·예산, 결정 0026 보강 O1·O2(F032 통과는 앱 채널 뒤)
+- F032: `infra/alerting.tf` 로그 기반 지표 3, 정책 8(P1 4: 로그 20분 없음·재시도 뒤 실패 5분 5건·4xx·결과 코드·OOM / P2 4: 재시작·발행 실패·보관 지연·실패 메시지), 이메일 채널, 월 예산 140,000원(크레딧 제외, 50·90·100%·예측 100%). 주소·결제 계정은 Git 제외 `terraform.tfvars`. 대응 절차 `docs/runbook.md`. 시험: 09:28:45 UTC 시험 로그 → 09:29 메일 도착(사용자 확인). 첫 시험은 정책 생성 89초 뒤라 미도착(#128). 남은 것: 모바일 앱 채널(사용자 앱 로그인 뒤), 해결 알림 확인.
+- O1: 수집기 로그에 service·version(collect.py 해시)·run_id, request·retry에 requested_at. 진행 표시줄은 터미널에서만. 이벤트 사전 `docs/log-events.md`. 시험 17 OK. VM 배포는 F031과 함께 22:30.
+- O2: `_Default` 로그 버킷 Log Analytics, 연결 데이터셋 `transportacle_logs`. BigQuery REST로 `_AllLogs`의 collector_json 집계 조회 동작(업그레이드 이후 줄만 보이는 것으로 보임, 미확인).
+- O3: F010 단계에 매일 자동 대조 추가. 결정 0026에 보강 절과 Grafana 전 구간 감시 방향 기록.
+
 ## 2026-12-13 — F031 실패 처리 규칙(VM 배포는 22:00 뒤, 통과는 배포 확인 뒤)
 - 한 일: `collector/collect.py` — 실패 분류 `classify`(retry 시간 초과·연결·5xx / client 4xx / result_code), 두 API 첫 요청 뒤 남은 시간(50초 예산) 안에서만 재시도 최대 2회(백오프 2·4초, 재시도 제한 8초), 최종 응답만 requested_at 순 기록(재시도 시 `attempts`), 요청 로그에 kind·attempts. Pub/Sub 발행 실패는 `data/pubsub_pending.jsonl`에 보류, 다음 성공 때 100건씩 재발행. `infra/storage_archive.tf` — 실패 메시지 전용 토픽 `bus-raw-dead`(5회), 보관 구독 `bus-raw-dead-hold`.
 - 근거: 12-11 17:12~17:14 시간 초과 6건(각 약 20초, 연속 3분).
