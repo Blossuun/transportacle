@@ -1,0 +1,89 @@
+import base64
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "models"))
+import serve_live as sl  # noqa: E402
+
+
+def line(api, target, at):
+    key = "routeId" if api == "location" else "stationId"
+    return json.dumps({"api": api, "params": {key: target}, "requested_at": at, "status": 200, "body": "{}"})
+
+
+class FakeGcp:
+    def __init__(self, archive=(), msgs=()):
+        self.archive, self.msgs, self.acked, self.seeks = list(archive), list(msgs), [], []
+
+    def archive_lines(self, d):
+        return iter(self.archive)
+
+    def seek(self, when):
+        self.seeks.append(when)
+
+    def pull(self, n=500):
+        out, self.msgs = self.msgs[:n], self.msgs[n:]
+        return [{"ackId": str(i), "message": {"data": base64.b64encode(m.encode()).decode()}} for i, m in enumerate(out)]
+
+    def ack(self, ids):
+        self.acked += ids
+
+
+D = date(2026, 12, 13)
+A = line("location", "216000107", "2026-12-13T19:00:05.100+09:00")
+B = line("arrival", "204000060", "2026-12-13T19:00:05.300+09:00")
+C = line("location", "216000107", "2026-12-13T19:01:05.100+09:00")
+OTHER = line("location", "200000337", "2026-12-13T19:00:05.200+09:00")
+
+
+class ServeLiveTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.spool = Path(self.tmp.name) / "spool.jsonl"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_duplicates_and_other_days_are_dropped(self):
+        day = sl.Day(D, self.spool)
+        self.assertTrue(day.add(A))
+        self.assertFalse(day.add(A))
+        self.assertTrue(day.add(OTHER))  # 다른 노선은 다른 키
+        self.assertFalse(day.add(line("location", "216000107", "2026-12-14T19:00:05+09:00")))
+        self.assertEqual((len(day.lines), day.dup), (2, 1))
+
+    def test_sorted_by_requested_at(self):
+        day = sl.Day(D)
+        for x in (C, B, A):
+            day.add(x)
+        self.assertEqual(day.sorted_lines(), [A, B, C])
+
+    def test_restart_restores_same_lines_and_seeks_back(self):
+        first = sl.Day(D, self.spool)
+        _, _, first = sl.drain(first, FakeGcp(msgs=[A, B, A]), None)
+        again = sl.Day(D, self.spool)
+        gcp = FakeGcp(archive=[A, C])
+        counts = sl.restore(again, gcp)
+        self.assertEqual(counts, {"spool": 2, "archive": 1})
+        self.assertEqual(again.sorted_lines(), [A, B, C])
+        self.assertEqual(len(gcp.seeks), 1)
+
+    def test_drain_acks_all_and_rolls_over(self):
+        days = []
+
+        def roll(d):
+            days.append(d)
+            return sl.Day(d)
+
+        gcp = FakeGcp(msgs=[A, line("location", "216000107", "2026-12-14T16:00:05+09:00")])
+        got, new, day = sl.drain(sl.Day(D), gcp, roll)
+        self.assertEqual((got, new, day.date, days), (2, 2, date(2026, 12, 14), [date(2026, 12, 14)]))
+        self.assertEqual(len(gcp.acked), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

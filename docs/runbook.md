@@ -54,3 +54,9 @@
 - 뜻: 보관 구독이 5회 실패한 메시지가 `bus-raw-dead`로 옮겨졌다(`bus-raw-dead-hold`에 7일).
 - 확인: `gcloud pubsub subscriptions pull bus-raw-dead-hold --limit 5`(ack 없이 보기).
 - 조치: 원인 해결 뒤 VM 원본 파일로 해당 시각이 채워졌는지 확인. 필요하면 다시 발행.
+
+## 서빙 VM 상태 확인
+서빙 VM `serving`(F023)은 외부 IP가 없어 IAP 터널로만 들어간다: `gcloud compute ssh serving --zone us-central1-a --tunnel-through-iap`.
+1. `sudo systemctl status serving`, `sudo journalctl -u serving -n 30 -o cat`(`restored`·`state` 줄)
+2. 최신 상태 `/srv/transportacle/data/serving/state.json`, 매 분 기록 `data/serving/snapshots/날짜.jsonl`
+3. 재시작하면 스풀 → 버킷 보관 → 구독 10분 되감기 순으로 복구한다. 그대로 `sudo systemctl restart serving`.

@@ -1,0 +1,15 @@
+# /etc/systemd/system/serving.service (F023, 결정 0024 결정 4): 서빙 VM 실시간 편 상태
+[Unit]
+Description=transportacle serving (subscription bus-raw-serving -> live trip state)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=serving
+WorkingDirectory=/srv/transportacle
+ExecStart=/srv/venv/bin/python /srv/transportacle/models/serve_live.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

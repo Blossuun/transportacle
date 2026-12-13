@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F023 통과: 서빙 VM 구독 소비·재시작 복구
+- 구독 `bus-raw-serving`+구독 권한(Terraform `-target` 적용), `models/serve_live.py`(스풀 → 버킷 보관 → 구독 10분 seek, (api, 대상, 분) 중복 제거, 매 분 lookup), `infra/vm/serving.service`, 시험 `tests/test_serve_live.py`(전체 25 OK).
+- 검증: 스냅샷 8개 편 번호 불일치 0·확률 차 0, 재시작 복구 약 34초, 30분 되감기 중복 주입에도 편 수 같음. 수치는 findings.
+- 사용자 지적: 확인 대기를 몇 분씩 잡지 말 것 → 조건 충족 즉시 끝나는 대기로(메모리 short-waits).
+
 ## 2026-12-13 — F008 서빙 VM 측정(통과는 22:00 뒤 360줄 확인)
 - `infra/serving.tf`: 서빙 VM e2-small·서비스 계정(버킷 읽기·로그·지표)·Cloud NAT·IAP SSH 방화벽·IAP API, `-target`으로 9개만 적용(다노선 알림은 보류).
 - 새 사본 26개 OK·exit 0, M 596.0 MiB, O 444.1, M+O 1,040.1 ≤ 1,774.0 → e2-small 유지. F008 2단계 문구를 새 사본 기준으로 수정(사용자 승인).

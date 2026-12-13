@@ -1,0 +1,198 @@
+"""서빙 VM 실시간 편 상태(F023, 결정 0024 결정 4).
+
+구독 bus-raw-serving에서 원본을 끌어와 당일 줄을 모으고, 매 분 live_lookup.lookup으로 편 상태를 만든다.
+재시작하면 (1) 로컬 스풀(같은 VM 재시작) (2) 버킷 보관 원본(VM을 잃었을 때)을 재생한 뒤,
+구독을 SEEK_BACK 만큼 되감아(보관 파일 지연 최대 5분을 덮는다) 이어 받는다. 겹침은 (api, 대상, 분) 키로 흡수한다.
+출력: data/serving/state.json(최신 조회 결과), data/serving/snapshots/날짜.jsonl(매 분 편 번호 기록, 대조용).
+"""
+import argparse
+import base64
+import json
+import logging
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "pipeline"))
+import trip_logic as tl  # noqa: E402
+
+KST = timezone(timedelta(hours=9))
+PROJECT = os.environ.get("GCP_PROJECT", "transportacle")
+SUBSCRIPTION = os.environ.get("SERVING_SUBSCRIPTION", f"projects/{PROJECT}/subscriptions/bus-raw-serving")
+BUCKET = os.environ.get("RAW_BUCKET", "transportacle-raw-1")
+ARCHIVE_PREFIX = "pubsub/bus-raw/"
+PUBSUB = os.environ.get("PUBSUB_ENDPOINT", "https://pubsub.googleapis.com")
+STORAGE = os.environ.get("STORAGE_ENDPOINT", "https://storage.googleapis.com")
+TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+SEEK_BACK = timedelta(minutes=10)
+OUT = Path(os.environ.get("SERVING_OUT", ROOT / "data" / "serving"))
+
+log = logging.getLogger("serve-live")
+
+
+class Day:
+    """하루치 원본 줄. 같은 (api, 대상, 요청 분)은 처음 것만 남긴다(trip_logic.drop_duplicate_polls와 같은 키)."""
+
+    def __init__(self, service_date, spool=None):
+        self.date = service_date
+        self.keys, self.lines = set(), []
+        self.spool = spool
+        self.dup = 0
+
+    def add(self, line, write=True):
+        try:
+            r = json.loads(line)
+            key = (r["api"], tl.target_of(r), r["requested_at"][:16])
+            day = datetime.fromisoformat(r["requested_at"]).astimezone(KST).date()
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return False
+        if day != self.date:
+            return False
+        if key in self.keys:
+            self.dup += 1
+            return False
+        self.keys.add(key)
+        self.lines.append((r["requested_at"], line))
+        if write and self.spool:
+            self.spool.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.spool, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        return True
+
+    def sorted_lines(self):
+        return [line for _, line in sorted(self.lines, key=lambda x: tl.to_ms(x[0]))]
+
+
+def snapshot(res):
+    """대조용 한 줄: 기준 시각과 편 번호(trip_key → trip_no), 탈 확률."""
+    return {"as_of": res["as_of"], "trips": {x["trip_key"]: x["trip_no"] for x in res["trips"]},
+            "p_board": {x["trip_key"]: x["p_board"] for x in res["trips"] if x["p_board"] is not None}}
+
+
+class Gcp:
+    """메타데이터 서버 토큰으로 부르는 REST(표준 라이브러리). 시험에서는 엔드포인트를 가짜 서버로 바꾼다."""
+
+    def __init__(self):
+        self._token, self._exp = None, 0
+
+    def token(self):
+        if os.environ.get("GOOGLE_OAUTH_ACCESS_TOKEN"):
+            return os.environ["GOOGLE_OAUTH_ACCESS_TOKEN"]
+        if time.time() > self._exp - 60:
+            req = urllib.request.Request(TOKEN_URL, headers={"Metadata-Flavor": "Google"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                body = json.load(r)
+            self._token, self._exp = body["access_token"], time.time() + body["expires_in"]
+        return self._token
+
+    def call(self, url, body=None, timeout=30, raw=False):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data, headers={"Authorization": f"Bearer {self.token()}",
+                                                              "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            content = r.read()
+        return content if raw else json.loads(content or b"{}")
+
+    def pull(self, n=500):
+        body = self.call(f"{PUBSUB}/v1/{SUBSCRIPTION}:pull", {"maxMessages": n}, timeout=60)
+        return body.get("receivedMessages", [])
+
+    def ack(self, ids):
+        for i in range(0, len(ids), 1000):
+            self.call(f"{PUBSUB}/v1/{SUBSCRIPTION}:acknowledge", {"ackIds": ids[i:i + 1000]})
+
+    def seek(self, when):
+        self.call(f"{PUBSUB}/v1/{SUBSCRIPTION}:seek",
+                  {"time": when.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")})
+
+    def archive_lines(self, service_date):
+        """당일(KST)에 걸친 UTC 날짜 폴더 두 곳의 보관 파일 줄."""
+        start = datetime(service_date.year, service_date.month, service_date.day, tzinfo=KST).astimezone(UTC)
+        for d in sorted({start.date(), (start + timedelta(days=1)).date()}):
+            token = None
+            while True:
+                q = {"prefix": f"{ARCHIVE_PREFIX}{d.isoformat()}/"} | ({"pageToken": token} if token else {})
+                page = self.call(f"{STORAGE}/storage/v1/b/{BUCKET}/o?{urllib.parse.urlencode(q)}")
+                for item in page.get("items", []):
+                    name = urllib.parse.quote(item["name"], safe="")
+                    yield from self.call(f"{STORAGE}/storage/v1/b/{BUCKET}/o/{name}?alt=media", timeout=60,
+                                         raw=True).decode("utf-8").splitlines()
+                token = page.get("nextPageToken")
+                if not token:
+                    break
+
+
+def restore(day, gcp):
+    """재시작 복구: 스풀 → 버킷 보관 → 구독 되감기. 반환: 단계별 새 줄 수."""
+    n_spool = 0
+    if day.spool and day.spool.exists():
+        n_spool = sum(day.add(line, write=False) for line in day.spool.read_text(encoding="utf-8").splitlines())
+    n_archive = sum(day.add(line) for line in gcp.archive_lines(day.date))
+    gcp.seek(datetime.now(UTC) - SEEK_BACK)
+    return {"spool": n_spool, "archive": n_archive}
+
+
+def drain(day, gcp, rollover):
+    """구독에서 한 번 끌어와 넣고 ack. 다른 날 줄이 오면 rollover(새 날짜)를 부른다. 반환: (받은 수, 새 줄 수)."""
+    msgs = gcp.pull()
+    new = 0
+    for m in msgs:
+        line = base64.b64decode(m["message"].get("data", "")).decode("utf-8")
+        try:
+            d = datetime.fromisoformat(json.loads(line)["requested_at"]).astimezone(KST).date()
+        except (ValueError, TypeError, KeyError):
+            continue
+        if d > day.date:
+            day = rollover(d)
+        new += day.add(line)
+    if msgs:
+        gcp.ack([m["ackId"] for m in msgs])
+    return len(msgs), new, day
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--every", type=int, default=60, help="조회 주기(초)")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    import live_lookup as lk
+    import serve_predict as sp
+
+    bundle = sp.Bundle()
+    gcp = Gcp()
+    started = time.monotonic()
+
+    def new_day(d):
+        return Day(d, OUT / "spool" / f"{d.isoformat()}.jsonl")
+
+    day = new_day(datetime.now(KST).date())
+    counts = restore(day, gcp)
+    log.info("restored %s lines=%d seconds=%.1f", counts, len(day.lines), time.monotonic() - started)
+    last = 0.0
+    while True:
+        got, new, day = drain(day, gcp, new_day)
+        if time.monotonic() - last >= args.every:
+            last = time.monotonic()
+            res = lk.lookup(day.sorted_lines(), bundle)
+            res["serving"] = {"lines": len(day.lines), "dup": day.dup, "at": datetime.now(KST).isoformat(timespec="seconds")}
+            OUT.mkdir(parents=True, exist_ok=True)
+            tmp = OUT / "state.json.tmp"
+            tmp.write_text(json.dumps(res, ensure_ascii=False, default=str), encoding="utf-8")
+            os.replace(tmp, OUT / "state.json")
+            if res["as_of"]:
+                (OUT / "snapshots").mkdir(parents=True, exist_ok=True)
+                with open(OUT / "snapshots" / f"{day.date.isoformat()}.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps(snapshot(res), ensure_ascii=False) + "\n")
+            log.info("state as_of=%s trips=%d lines=%d dup=%d", res["as_of"], res["counts"]["trips"], len(day.lines), day.dup)
+        if not got:
+            time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
