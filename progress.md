@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — 결정 0028 배치 오케스트레이션 Dagster
+- 사용자 "이런 구조면 오케스트레이션 툴 필요한거 아냐?" → 비교(A Scheduler+Job, B Workflows, C Dagster, D Airflow) → "C Dagster".
+- 수집기는 systemd 유지. 배치는 배치 VM의 Dagster 날짜 파티션 자산. 결정 0024 결정 5 대체(0024 상태 "일부 대체됨").
+- F010 설명·단계 수정(자산 그래프, 재처리, 실패 단계만 재실행, 메모리로 VM 크기), F033 첫·셋째 단계를 Dagster 자산으로 수정.
+
 ## 2026-12-13 — F026 수집기 분리(결정 0027 B안)
 - `collect.py`에 `--targets`·`--service` 추가. 인자 없으면 3103 2건만(targets.json 자동 읽기 제거), 대상 파일에서는 3103 대상을 빼 36건(위치 21·도착 15).
 - `infra/vm/collector-multi.service`(새), Ops Agent `collector_multi_json` 수신기, sink 필터, P2 알림 2개(다노선 로그 없음·재시작), 런북 "P2 다노선 수집기".
