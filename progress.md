@@ -5,6 +5,7 @@
 ## 2026-12-13 — F016 폰 화면·Tailscale(통과는 실제 폰 확인 뒤)
 - 결정 0029(사용자 "B Tailscale"). `serving_page.html`, `/` 경로. 로컬 375×812 확인: 한 화면·API 값 같음·오류 문구.
 - 서빙 VM Tailscale 설치, 사용자 로그인 대기 → 뒤에 `tailscale serve`로 tailnet 안에만 공개.
+- 사용자 로그인·Serve 켬 → tailnet 안에만 HTTPS 공개(Funnel 꺼짐, 밖에서 접속 실패 확인), 아이폰에서 열림 → F016 통과.
 
 ## 2026-12-13 — F015 통과: 서빙 조회 API
 - `/state`·`/health`(127.0.0.1:8080), 새 위치 줄 즉시 재계산. PC lookup과 3건 같음, 지연 중앙값 0.73초·최대 2.23초, 외부 접근 없음. 시험 27 OK.
