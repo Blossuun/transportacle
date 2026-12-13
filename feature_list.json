@@ -120,7 +120,7 @@
       "다음 수집일 하루 발행 성공 수와 로컬 jsonl 줄 수가 같은지 확인한다",
       "unittest가 모두 OK인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F021",
@@ -132,7 +132,7 @@
       "병행한 날 구독 파일 줄 합(같은 api·같은 분 중복 제거 뒤)이 VM 로컬 jsonl 줄 수와 같은지 확인한다",
       "타이머를 끈 뒤 systemctl is-enabled collector-backup.timer가 disabled인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F022",
@@ -144,7 +144,7 @@
       "live_label 상태별 편 수가 두 입력에서 같은지 확인한다",
       "unittest가 모두 OK인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F030",
@@ -157,7 +157,7 @@
       "로그 싱크와 보관 버킷을 Terraform으로 만들고 plan·apply 결과를 적는다",
       "다음 수집일 그날 위치 응답 360줄, 수집기 재시작 0인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F031",
@@ -170,7 +170,7 @@
       "보관 구독의 실패 메시지 전용 토픽 설정을 Terraform plan·apply로 적는다",
       "unittest가 모두 OK인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F032",
@@ -234,7 +234,7 @@
       "findings에 MemTotal·M(적재 1회, 조회 3회 최댓값)·O·판정선·판정이 수치로 적혔는지 확인한다",
       "측정 동안 수집기 VM collector의 재시작 0, 그날 위치 응답 360줄인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F023",

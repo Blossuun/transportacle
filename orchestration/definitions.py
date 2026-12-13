@@ -19,7 +19,7 @@ import trip_logic as tl  # noqa: E402
 
 LIVE = {"rsync": ROOT / "data/lake/raw/live_vm", "pubsub": ROOT / "data/lake/raw/live_pubsub"}
 GOLD = ROOT / "data/lake/gold"
-SOURCE = os.environ.get("BATCH_SOURCE", "rsync")  # F021·F022 통과 뒤 pubsub로 바꾼다
+SOURCE = os.environ.get("BATCH_SOURCE", "pubsub")  # 12-13 F021·F022 통과로 구독 파일 입력(rsync 타이머 끔)
 GOLD_BUCKET = os.environ.get("GOLD_BUCKET")  # 배치 VM: gs://transportacle-raw-1/lake/gold (A안: VM 디스크 + 버킷 동기화). PC는 비움
 
 # end_offset=1: 오늘 파티션도 연다. 수집이 22:00에 끝나므로 22:30 일정이 전날이 아닌 오늘 파티션을 돌린다
