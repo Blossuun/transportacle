@@ -1,0 +1,589 @@
+{
+ "uid": "transportacle-public",
+ "title": "transportacle 3103 운영·품질",
+ "tags": [
+  "public"
+ ],
+ "timezone": "Asia/Seoul",
+ "schemaVersion": 41,
+ "editable": false,
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "refresh": "",
+ "panels": [
+  {
+   "type": "row",
+   "title": "수집 (수집기 VM → 경기도 API)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "id": 1,
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "요청 수(분당, API·실패 종류별)",
+   "description": "kind가 비면 성공. client·result_code·timeout·server는 실패 종류(F031)",
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 0,
+    "y": 1
+   },
+   "id": 2,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/collector_requests"
+      ],
+      "perSeriesAligner": "ALIGN_DELTA",
+      "crossSeriesReducer": "REDUCE_SUM",
+      "alignmentPeriod": "+60s",
+      "groupBys": [
+       "metric.label.api",
+       "metric.label.kind"
+      ]
+     },
+     "aliasBy": "{{metric.label.api}} {{metric.label.kind}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "응답 시간 중앙값·95%(ms)",
+   "description": "",
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 8,
+    "y": 1
+   },
+   "id": 3,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/collector_latency_ms"
+      ],
+      "perSeriesAligner": "ALIGN_PERCENTILE_50",
+      "crossSeriesReducer": "REDUCE_NONE",
+      "alignmentPeriod": "+300s",
+      "groupBys": []
+     },
+     "aliasBy": "p50 {{metric.label.api}}"
+    },
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "B",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/collector_latency_ms"
+      ],
+      "perSeriesAligner": "ALIGN_PERCENTILE_95",
+      "crossSeriesReducer": "REDUCE_NONE",
+      "alignmentPeriod": "+300s",
+      "groupBys": []
+     },
+     "aliasBy": "p95 {{metric.label.api}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "수집기 로그 줄(10분, 3103·다노선)",
+   "description": "20분 없으면 P1·P2 알림",
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 16,
+    "y": 1
+   },
+   "id": 4,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/collector_log_lines"
+      ],
+      "perSeriesAligner": "ALIGN_DELTA",
+      "crossSeriesReducer": "REDUCE_SUM",
+      "alignmentPeriod": "+600s",
+      "groupBys": []
+     },
+     "aliasBy": "3103"
+    },
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "B",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/collector_multi_log_lines"
+      ],
+      "perSeriesAligner": "ALIGN_DELTA",
+      "crossSeriesReducer": "REDUCE_SUM",
+      "alignmentPeriod": "+600s",
+      "groupBys": []
+     },
+     "aliasBy": "다노선"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "title": "전달·보관 (Pub/Sub → 버킷)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 8
+   },
+   "id": 5,
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "발행 메시지(분당)",
+   "description": "",
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 9
+   },
+   "id": 6,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "pubsub.googleapis.com/topic/send_message_operation_count",
+       "AND",
+       "resource.label.topic_id",
+       "=",
+       "bus-raw"
+      ],
+      "perSeriesAligner": "ALIGN_DELTA",
+      "crossSeriesReducer": "REDUCE_SUM",
+      "alignmentPeriod": "+60s",
+      "groupBys": []
+     },
+     "aliasBy": "bus-raw"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "구독 미처리 최고령(초)",
+   "description": "bus-raw-archive 900초 넘으면 P2 알림",
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 9
+   },
+   "id": 7,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "pubsub.googleapis.com/subscription/oldest_unacked_message_age"
+      ],
+      "perSeriesAligner": "ALIGN_MAX",
+      "crossSeriesReducer": "REDUCE_MAX",
+      "alignmentPeriod": "+60s",
+      "groupBys": [
+       "resource.label.subscription_id"
+      ]
+     },
+     "aliasBy": "{{resource.label.subscription_id}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "title": "VM",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 16
+   },
+   "id": 8,
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "CPU 사용률",
+   "description": "",
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 17
+   },
+   "id": 9,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "compute.googleapis.com/instance/cpu/utilization"
+      ],
+      "perSeriesAligner": "ALIGN_MEAN",
+      "crossSeriesReducer": "REDUCE_MAX",
+      "alignmentPeriod": "+300s",
+      "groupBys": [
+       "metric.label.instance_name"
+      ]
+     },
+     "aliasBy": "{{metric.label.instance_name}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "수집기 VM 메모리 사용률(%)",
+   "description": "e2-micro, 판정선 90%",
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 17
+   },
+   "id": 10,
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "agent.googleapis.com/memory/percent_used",
+       "AND",
+       "metric.label.state",
+       "=",
+       "used"
+      ],
+      "perSeriesAligner": "ALIGN_MEAN",
+      "crossSeriesReducer": "REDUCE_MAX",
+      "alignmentPeriod": "+300s",
+      "groupBys": []
+     },
+     "aliasBy": "collector"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "title": "모델 품질 (일 배치 → gold/quality, F029)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 24
+   },
+   "id": 11,
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "Brier(10분 전 예측, 작을수록 좋음)",
+   "description": "M2와 조회표(te_b1). 경고 규칙은 결정 0030",
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 25
+   },
+   "id": 12,
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-bigquery-datasource",
+      "uid": "bq"
+     },
+     "refId": "A",
+     "rawSql": "SELECT TIMESTAMP(service_date) AS time, SUM(brier_m2*n)/SUM(n) AS M2, SUM(brier_te_b1*n)/SUM(n) AS te_b1 FROM `transportacle_public.quality_daily` WHERE $__timeFilter(TIMESTAMP(service_date)) GROUP BY 1 ORDER BY 1",
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": 1,
+     "location": "us-central1",
+     "project": "transportacle"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "만석 편 수 대 기대 만석 수",
+   "description": "",
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 25
+   },
+   "id": 13,
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-bigquery-datasource",
+      "uid": "bq"
+     },
+     "refId": "A",
+     "rawSql": "SELECT TIMESTAMP(service_date) AS time, SUM(pos) AS `만석`, SUM(exp_pos) AS `기대 만석`, SUM(n) AS `정답 편` FROM `transportacle_public.quality_daily` WHERE $__timeFilter(TIMESTAMP(service_date)) GROUP BY 1 ORDER BY 1",
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": 1,
+     "location": "us-central1",
+     "project": "transportacle"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "table",
+   "title": "날짜별 품질 행(일 배치가 돌면 하루 한 줄)",
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 24,
+    "x": 0,
+    "y": 32
+   },
+   "id": 14,
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-bigquery-datasource",
+      "uid": "bq"
+     },
+     "refId": "A",
+     "rawSql": "SELECT service_date, route_id, target_stop_id, n, pos, ROUND(exp_pos,2) AS exp_pos, ROUND(brier_m2,4) AS brier_m2, ROUND(brier_te_b1,4) AS brier_te_b1, ROUND(ece10,4) AS ece10, ROUND(spiegel_z,2) AS spiegel_z FROM `transportacle_public.quality_daily` ORDER BY service_date DESC LIMIT 60",
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": 1,
+     "location": "us-central1",
+     "project": "transportacle"
+    }
+   ]
+  }
+ ],
+ "version": 1,
+ "description": "광역버스 3103 탈 확률 예측 서비스의 수집·전달·VM·모델 품질. 원본·차량 값 없이 집계만."
+}

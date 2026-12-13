@@ -71,3 +71,9 @@
 1. Runs에서 실패한 실행 → 실패 단계 로그. 고친 뒤 "Re-execute from failure".
 2. 날짜 다시 처리: 자산 화면에서 파티션 골라 Materialize(재처리).
 3. 서비스: `sudo systemctl status dagster-daemon dagster-webserver`. 산출물은 `/srv/batch/data/lake/gold`, 버킷 `lake/gold/`.
+
+## Grafana
+- 주소: `terraform output grafana_url`. 로그인 없이 공개 대시보드만 보인다.
+- 관리자 비밀번호: `gcloud secrets versions access latest --secret grafana-admin-password`(화면·문서에 적지 않는다). 바꾸면 `gcloud secrets versions add grafana-admin-password --data-file=-` 뒤 `terraform apply`로 새 리비전.
+- 대시보드 수정은 Git의 `infra/grafana/dashboards/public.json`을 고치고 `terraform apply`(UI 수정은 저장되지 않음).
+- 패널이 "No data"면: Cloud Run 로그에서 `plugin.stackdriver`·`panic` 확인. Cloud Monitoring은 timeSeriesList 조회만 쓴다(PromQL은 플러그인 오류).

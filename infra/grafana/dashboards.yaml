@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: git
+    folder: ""
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /grafana-config/dashboards

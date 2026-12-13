@@ -1,0 +1,19 @@
+# F034: 키 없이 Cloud Run 서비스 계정(grafana-viewer)으로 읽는다. 공개 화면에서 쓰이므로 편집 불가.
+apiVersion: 1
+datasources:
+  - name: Cloud Monitoring
+    uid: gcm
+    type: stackdriver
+    editable: false
+    jsonData:
+      authenticationType: gce
+      defaultProject: transportacle
+  - name: BigQuery 집계
+    uid: bq
+    type: grafana-bigquery-datasource
+    editable: false
+    jsonData:
+      authenticationType: gce
+      defaultProject: transportacle
+      processingLocation: us-central1
+      MaxBytesBilled: 52428800
