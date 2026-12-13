@@ -59,7 +59,7 @@ GCP(`infra/` Terraform, 상태 `gs://transportacle-tfstate`): `cd infra; $env:GO
 
 ## API 주의점
 - 경기도 API는 버스가 1대면 `busLocationList`가 객체다. `routeName`은 숫자로 올 수 있다.
-- 도착 API `flag`가 `PASS`여도 도착 예측이 빈 값일 수 있다. `WAIT`은 매뉴얼상 회차지대기(실제 응답 동작은 미확인).
+- 도착 API `flag`가 `PASS`여도 도착 예측이 빈 값일 수 있다. `WAIT`은 회차지대기. 예측이 있을 때도 빈 값일 때도 있다(12-13 가천대). 서울 정류장도 경기 노선 도착을 준다.
 - `queryTime`은 PC 시각과 다르고 API마다 차이가 다르다(약 8초, 43초).
 - 혼잡도 API `numOfRows` 1,000은 되고 10,000은 `INVALID_PARAMETER`. 자료 없으면 `NO_DATA_FOUND`. `cgst` 단위·`opr_trntm` 의미 미확인.
 - 일일 한도: 경기도 버스위치·도착은 운영계정 기능별 10,000건(12-13 승인, 실호출 적용 미확인, F013). 국토부 혼잡도 1,000건, 기상청 ASOS·특일 10,000건.
