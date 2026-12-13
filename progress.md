@@ -2,6 +2,9 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — 결정 0025, 기능 목록 다노선 확장 반영(사용자 승인)
+- F025 노선 고르기, F026 다노선 수집, F027 다노선 정답·예측, F028 공통+3103 축소 보정, F029 정확도 모니터링 추가. F014를 다노선·0025 판정 표 기준으로 수정. 순서: F020·F021·F022 → F013 → F025 → F026 → F008 → F023 → F027 → F010 → F028 → F014 → F029 → F011 …
+
 ## 2026-12-13 — F021 구독 생성(대조 대기), F009 서빙 입력 경량화
 - F021: `infra/storage_archive.tf`(Pub/Sub 서비스 에이전트 objectCreator·legacyBucketReader, 구독 `bus-raw-archive` → `gs://transportacle-raw-1/pubsub/bus-raw/YYYY-MM-DD/`(UTC), 300초·10MB 단위) apply "3 added", 상태 ACTIVE. 오늘 16:00 수집분이 병행 첫날. 22:00 뒤 줄 수 대조 전엔 passes false. rsync 타이머는 그대로.
 - F009: `models/build_stop_map.py`로 `gold/serving/stop_map.json` 생성, `Bundle`은 그것과 te 목표 정류장 행만 읽음. 적재 최대 3,100→약 490 MB, 25→0.8초. 12-10·12-11 prediction_m2 전후 최대 차 0.0, m2·silver 해시 21개 같음, unittest 12 OK. findings 12-13 절.
