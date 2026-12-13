@@ -1,0 +1,18 @@
+# /etc/systemd/system/dagster-webserver.service (결정 0028, F010): 화면은 VM 안 127.0.0.1:3000, IAP 터널로만 연다
+#   gcloud compute ssh batch --zone us-central1-a --tunnel-through-iap -- -L 3000:127.0.0.1:3000
+[Unit]
+Description=transportacle Dagster webserver
+After=network-online.target
+
+[Service]
+User=batch
+WorkingDirectory=/srv/batch
+Environment=DAGSTER_HOME=/srv/batch/dagster
+Environment=GOLD_BUCKET=gs://transportacle-raw-1/lake/gold
+EnvironmentFile=/etc/transportacle/batch.env
+ExecStart=/srv/batch/.venv/bin/dagster-webserver -h 127.0.0.1 -p 3000 -f orchestration/definitions.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

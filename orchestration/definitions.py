@@ -20,6 +20,7 @@ import trip_logic as tl  # noqa: E402
 LIVE = {"rsync": ROOT / "data/lake/raw/live_vm", "pubsub": ROOT / "data/lake/raw/live_pubsub"}
 GOLD = ROOT / "data/lake/gold"
 SOURCE = os.environ.get("BATCH_SOURCE", "rsync")  # F021·F022 통과 뒤 pubsub로 바꾼다
+GOLD_BUCKET = os.environ.get("GOLD_BUCKET")  # 배치 VM: gs://transportacle-raw-1/lake/gold (A안: VM 디스크 + 버킷 동기화). PC는 비움
 
 daily = dg.DailyPartitionsDefinition(start_date="2026-12-10", timezone="Asia/Seoul")
 
@@ -76,6 +77,23 @@ def live_label(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata={k: s[k] for k in ("편 수", "정답 편 수", "정답 붙은 편 수")})
 
 
+@dg.asset(partitions_def=daily, group_name="daily", deps=[live_label], kinds={"gcs"})
+def gold_sync(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+    """그날 예측 기록·정답 폴더를 버킷 lake/gold/로 동기화(배치 VM만). GOLD_BUCKET이 없으면(PC) 건너뛴다."""
+    d = context.partition_key
+    if not GOLD_BUCKET:
+        return dg.MaterializeResult(metadata={"skipped": "GOLD_BUCKET 없음(PC)"})
+    done = []
+    for name in ("prediction_m2", "live_label"):
+        src, dst = GOLD / name / f"service_date={d}", f"{GOLD_BUCKET}/{name}/service_date={d}"
+        p = subprocess.run(["gcloud", "storage", "rsync", "--recursive", "--delete-unmatched-destination-objects",
+                            str(src), dst], capture_output=True, text=True)
+        if p.returncode != 0:
+            raise dg.Failure(f"{name} 동기화 실패: {p.stderr[-500:]}")
+        done.append(dst)
+    return dg.MaterializeResult(metadata={"synced": dg.MetadataValue.json(done)})
+
+
 @dg.asset_check(asset=prediction_m2, blocking=True)
 def raw_vs_prediction(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
     """원본 3103 위치 응답 수(중복 제거 뒤) = 예측 기록의 버스 응답 수(결정 0026 보강 O3의 첫 대조)."""
@@ -94,5 +112,5 @@ daily_job = dg.define_asset_job("daily_batch", selection=dg.AssetSelection.group
 # 수집 끝(22:00 KST) 뒤 보관 지연(최대 5분)을 넘겨 22:30에 그날 파티션을 실행한다
 daily_schedule = dg.build_schedule_from_partitioned_job(daily_job, hour_of_day=22, minute_of_hour=30)
 
-defs = dg.Definitions(assets=[raw_day, prediction_m2, live_label], asset_checks=[raw_vs_prediction],
+defs = dg.Definitions(assets=[raw_day, prediction_m2, live_label, gold_sync], asset_checks=[raw_vs_prediction],
                       jobs=[daily_job], schedules=[daily_schedule])

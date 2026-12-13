@@ -52,7 +52,7 @@ resource "google_compute_firewall" "iap_ssh" {
   network       = "default"
   direction     = "INGRESS"
   source_ranges = ["35.235.240.0/20"] # IAP TCP 전달 대역
-  target_tags   = ["serving"]
+  target_tags   = ["serving", "iap-ssh"]
   allow {
     protocol = "tcp"
     ports    = ["22"]

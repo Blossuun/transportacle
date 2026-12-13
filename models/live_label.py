@@ -71,6 +71,10 @@ class LabelReplay(sp.Replay):
 
 
 def load_stop_map():
+    """3103 정류장 → stop_index. 서빙용 stop_map.json(build_stop_map, silver에서 만든 같은 표)이 있으면 그것을 쓴다:
+    배치 VM에 silver(2.5GB)를 올리지 않기 위해(F010). 없으면 silver에서 바로 만든다."""
+    if sp.STOP_MAP.exists():
+        return {int(k): v for k, v in json.loads(sp.STOP_MAP.read_text(encoding="utf-8"))["stops"].items()}
     con = duckdb.connect()
     return {sid: idx for (rid, sid), idx in fr.stop_index_of(con).items() if rid == sp.ROUTE}
 

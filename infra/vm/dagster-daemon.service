@@ -1,0 +1,18 @@
+# /etc/systemd/system/dagster-daemon.service (결정 0028, F010): 일정(22:30)·실행을 맡는 Dagster 데몬
+[Unit]
+Description=transportacle Dagster daemon (daily batch)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=batch
+WorkingDirectory=/srv/batch
+Environment=DAGSTER_HOME=/srv/batch/dagster
+Environment=GOLD_BUCKET=gs://transportacle-raw-1/lake/gold
+EnvironmentFile=/etc/transportacle/batch.env
+ExecStart=/srv/batch/.venv/bin/dagster-daemon run -f orchestration/definitions.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
