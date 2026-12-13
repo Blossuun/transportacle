@@ -11,10 +11,12 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,6 +46,7 @@ class Day:
         self.keys, self.lines = set(), []
         self.spool = spool
         self.dup = 0
+        self.fresh = False  # 마지막 조회 뒤 3103 위치 줄이 새로 들어왔는가(들어오면 바로 다시 계산)
 
     def add(self, line, write=True):
         try:
@@ -59,6 +62,7 @@ class Day:
             return False
         self.keys.add(key)
         self.lines.append((r["requested_at"], line))
+        self.fresh = self.fresh or tl.is_route_location(r)
         if write and self.spool:
             self.spool.parent.mkdir(parents=True, exist_ok=True)
             with open(self.spool, "a", encoding="utf-8") as f:
@@ -156,9 +160,39 @@ def drain(day, gcp, rollover):
     return len(msgs), new, day
 
 
+class Api:
+    """조회 HTTP API(F015). GET /state: 최신 lookup 결과 JSON, GET /health. 기본은 VM 안(127.0.0.1)에서만 열린다."""
+
+    def __init__(self, host, port):
+        self.body = b'{"as_of": null}'
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.split("?")[0] == "/state":
+                    body, code = api.body, 200
+                elif self.path == "/health":
+                    body, code = b'{"ok": true}', 200
+                else:
+                    body, code = b'{"error": "not found"}', 404
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = ThreadingHTTPServer((host, port), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--every", type=int, default=60, help="조회 주기(초)")
+    parser.add_argument("--every", type=int, default=60, help="새 3103 위치 줄이 없어도 다시 계산하는 주기(초)")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     import live_lookup as lk
@@ -174,16 +208,20 @@ def main():
     day = new_day(datetime.now(KST).date())
     counts = restore(day, gcp)
     log.info("restored %s lines=%d seconds=%.1f", counts, len(day.lines), time.monotonic() - started)
+    api = Api(args.host, args.port)
     last = 0.0
     while True:
         got, new, day = drain(day, gcp, new_day)
-        if time.monotonic() - last >= args.every:
-            last = time.monotonic()
+        if day.fresh or time.monotonic() - last >= args.every:
+            last, day.fresh = time.monotonic(), False
             res = lk.lookup(day.sorted_lines(), bundle)
-            res["serving"] = {"lines": len(day.lines), "dup": day.dup, "at": datetime.now(KST).isoformat(timespec="seconds")}
+            res["serving"] = {"lines": len(day.lines), "dup": day.dup,
+                              "at": datetime.now(KST).isoformat(timespec="milliseconds")}
+            body = json.dumps(res, ensure_ascii=False, default=str)
+            api.body = body.encode("utf-8")
             OUT.mkdir(parents=True, exist_ok=True)
             tmp = OUT / "state.json.tmp"
-            tmp.write_text(json.dumps(res, ensure_ascii=False, default=str), encoding="utf-8")
+            tmp.write_text(body, encoding="utf-8")
             os.replace(tmp, OUT / "state.json")
             if res["as_of"]:
                 (OUT / "snapshots").mkdir(parents=True, exist_ok=True)

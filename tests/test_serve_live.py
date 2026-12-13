@@ -72,6 +72,25 @@ class ServeLiveTest(unittest.TestCase):
         self.assertEqual(again.sorted_lines(), [A, B, C])
         self.assertEqual(len(gcp.seeks), 1)
 
+    def test_fresh_only_for_3103_location(self):
+        day = sl.Day(D)
+        day.add(B)
+        self.assertFalse(day.fresh)
+        day.add(OTHER)
+        self.assertFalse(day.fresh)
+        day.add(A)
+        self.assertTrue(day.fresh)
+
+    def test_api_serves_latest_state(self):
+        import urllib.request
+        api = sl.Api("127.0.0.1", 0)
+        api.body = b'{"as_of": "x"}'
+        port = api.server.server_port
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/state") as r:
+            self.assertEqual(json.loads(r.read()), {"as_of": "x"})
+        api.server.shutdown()
+        api.server.server_close()
+
     def test_drain_acks_all_and_rolls_over(self):
         days = []
 
