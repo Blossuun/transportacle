@@ -100,6 +100,49 @@ resource "google_logging_metric" "collector_latency" {
   }
 }
 
+# ---- 서빙·배치 지표(journald, Ops Agent: infra/vm/ops-agent-journald.yaml) ----
+resource "google_logging_metric" "serving_lag" {
+  name            = "serving_lag_s"
+  filter          = "log_id(\"journald\") AND jsonPayload._SYSTEMD_UNIT=\"serving.service\" AND jsonPayload.MESSAGE:\"INFO state as_of=\" AND jsonPayload.MESSAGE:\"lag_s=\" AND NOT jsonPayload.MESSAGE:\"lag_s=na\""
+  value_extractor = "REGEXP_EXTRACT(jsonPayload.MESSAGE, \"lag_s=([0-9.]+)\")"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "DISTRIBUTION"
+    unit        = "s"
+  }
+  bucket_options {
+    exponential_buckets {
+      num_finite_buckets = 20
+      growth_factor      = 1.6
+      scale              = 0.1
+    }
+  }
+}
+
+resource "google_logging_metric" "serving_errors" {
+  name   = "serving_errors"
+  filter = "log_id(\"journald\") AND jsonPayload._SYSTEMD_UNIT=\"serving.service\" AND (jsonPayload.MESSAGE:\" WARNING \" OR jsonPayload.MESSAGE:\" ERROR \" OR jsonPayload.MESSAGE:\"Traceback\")"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_logging_metric" "batch_events" {
+  name   = "batch_events"
+  filter = "log_id(\"journald\") AND jsonPayload._SYSTEMD_UNIT=\"dagster-daemon.service\" AND (jsonPayload.MESSAGE:\"RUN_SUCCESS\" OR jsonPayload.MESSAGE:\"RUN_FAILURE\" OR jsonPayload.MESSAGE:\"ASSET_CHECK_EVALUATION\")"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    labels {
+      key = "event"
+    }
+  }
+  label_extractors = {
+    event = "REGEXP_EXTRACT(jsonPayload.MESSAGE, \"(RUN_SUCCESS|RUN_FAILURE|check '[a-z_]+' on '[a-z_0-9]+' (?:passed|failed))\")"
+  }
+}
+
 # ---- 설정 파일(Git → 버킷 → Cloud Run 읽기 전용 마운트) ----
 resource "google_storage_bucket" "grafana_config" {
   name                        = "${var.project}-grafana-config"

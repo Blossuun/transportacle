@@ -407,8 +407,8 @@
   },
   {
    "type": "timeseries",
-   "title": "수집기 VM 메모리 사용률(%)",
-   "description": "e2-micro, 판정선 90%",
+   "title": "VM 메모리 사용률(%)",
+   "description": "Ops Agent. collector e2-micro·serving e2-small·batch e2-medium, 판정선 90%",
    "gridPos": {
     "h": 7,
     "w": 12,
@@ -438,9 +438,11 @@
       "perSeriesAligner": "ALIGN_MEAN",
       "crossSeriesReducer": "REDUCE_MAX",
       "alignmentPeriod": "+300s",
-      "groupBys": []
+      "groupBys": [
+       "metric.label.instance_name"
+      ]
      },
-     "aliasBy": "collector"
+     "aliasBy": "{{metric.label.instance_name}}"
     }
    ],
    "fieldConfig": {
@@ -461,7 +463,7 @@
   },
   {
    "type": "row",
-   "title": "모델 품질 (일 배치 → gold/quality, F029)",
+   "title": "서빙·배치",
    "collapsed": false,
    "gridPos": {
     "h": 1,
@@ -469,7 +471,196 @@
     "x": 0,
     "y": 24
    },
-   "id": 11,
+   "panels": [],
+   "id": 11
+  },
+  {
+   "type": "timeseries",
+   "title": "서빙 반영 지연(수집기 수신 → 편 상태 계산, 초)",
+   "description": "F015 측정 중앙값 0.73초",
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 0,
+    "y": 25
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/serving_lag_s"
+      ],
+      "perSeriesAligner": "ALIGN_PERCENTILE_50",
+      "crossSeriesReducer": "REDUCE_NONE",
+      "alignmentPeriod": "+300s",
+      "groupBys": []
+     },
+     "aliasBy": "중앙값"
+    },
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "B",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/serving_lag_s"
+      ],
+      "perSeriesAligner": "ALIGN_PERCENTILE_99",
+      "crossSeriesReducer": "REDUCE_NONE",
+      "alignmentPeriod": "+300s",
+      "groupBys": []
+     },
+     "aliasBy": "99%"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 12
+  },
+  {
+   "type": "timeseries",
+   "title": "서빙 경고·오류 줄(10분)",
+   "description": "WARNING·ERROR·Traceback",
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 8,
+    "y": 25
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/serving_errors"
+      ],
+      "perSeriesAligner": "ALIGN_DELTA",
+      "crossSeriesReducer": "REDUCE_SUM",
+      "alignmentPeriod": "+600s",
+      "groupBys": []
+     },
+     "aliasBy": "경고·오류"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 13
+  },
+  {
+   "type": "timeseries",
+   "title": "일 배치 실행·대조(Dagster)",
+   "description": "매일 22:30. RUN_SUCCESS·원본 대 예측 대조 passed가 하루 한 번씩",
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 16,
+    "y": 25
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "stackdriver",
+      "uid": "gcm"
+     },
+     "queryType": "timeSeriesList",
+     "refId": "A",
+     "timeSeriesList": {
+      "projectName": "transportacle",
+      "filters": [
+       "metric.type",
+       "=",
+       "logging.googleapis.com/user/batch_events"
+      ],
+      "perSeriesAligner": "ALIGN_DELTA",
+      "crossSeriesReducer": "REDUCE_SUM",
+      "alignmentPeriod": "+3600s",
+      "groupBys": [
+       "metric.label.event"
+      ]
+     },
+     "aliasBy": "{{metric.label.event}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": [],
+    "custom": {
+     "drawStyle": "bars"
+    }
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 14
+  },
+  {
+   "type": "row",
+   "title": "모델 품질 (일 배치 → gold/quality, F029)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 32
+   },
+   "id": 15,
    "panels": []
   },
   {
@@ -480,9 +671,9 @@
     "h": 7,
     "w": 12,
     "x": 0,
-    "y": 25
+    "y": 33
    },
-   "id": 12,
+   "id": 16,
    "targets": [
     {
      "datasource": {
@@ -522,9 +713,9 @@
     "h": 7,
     "w": 12,
     "x": 12,
-    "y": 25
+    "y": 33
    },
-   "id": 13,
+   "id": 17,
    "targets": [
     {
      "datasource": {
@@ -564,9 +755,9 @@
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 32
+    "y": 40
    },
-   "id": 14,
+   "id": 18,
    "targets": [
     {
      "datasource": {

@@ -245,8 +245,8 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    import live_lookup as lk
     import feature_rules as fr
+    import live_lookup as lk
     import serve_predict as sp
 
     bundle = sp.Bundle()
@@ -261,15 +261,16 @@ def main():
     log.info("restored %s lines=%d seconds=%.1f", counts, len(day.lines), time.monotonic() - started)
     api = Api(args.host, args.port)
     last = 0.0
-    hist, hist_key = None, None
+    hist, hist_key, force = None, None, False
     while True:
         got, new, day = drain(day, gcp, new_day)
         key = (day.date, int(time.monotonic() // HISTORY_EVERY))
         if key != hist_key:
             hist_key, hist = key, load_history(gcp, day.date, fr.TARGET_STOP_ID)
-            day.fresh = True
-        if day.fresh or time.monotonic() - last >= args.every:
-            last, day.fresh = time.monotonic(), False
+            force = True
+        if day.fresh or force or time.monotonic() - last >= args.every:
+            by_line = day.fresh  # 새 3103 위치 줄로 다시 계산할 때만 지연을 남긴다
+            last, day.fresh, force = time.monotonic(), False, False
             res = lk.lookup(day.sorted_lines(), bundle)
             res["history"] = hist
             res["serving"] = {"lines": len(day.lines), "dup": day.dup,
@@ -284,7 +285,11 @@ def main():
                 (OUT / "snapshots").mkdir(parents=True, exist_ok=True)
                 with open(OUT / "snapshots" / f"{day.date.isoformat()}.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps(snapshot(res), ensure_ascii=False) + "\n")
-            log.info("state as_of=%s trips=%d lines=%d dup=%d", res["as_of"], res["counts"]["trips"], len(day.lines), day.dup)
+            lag = None  # 수집기 수신 → 이 계산 끝(초). Grafana 서빙 지연(F034)
+            if by_line and res.get("last_line") and res["last_line"].get("received_at"):
+                lag = (datetime.now(KST) - datetime.fromisoformat(res["last_line"]["received_at"])).total_seconds()
+            log.info("state as_of=%s trips=%d lines=%d dup=%d lag_s=%s", res["as_of"], res["counts"]["trips"],
+                     len(day.lines), day.dup, "na" if lag is None else f"{lag:.2f}")
         if not got:
             time.sleep(1)
 

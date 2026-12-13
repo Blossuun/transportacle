@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 23:15 — F034 서빙·배치 지표 준비(Ops Agent 설치 전)
+- 로그 지표 serving_lag_s(새 3103 위치 줄로 재계산할 때만 lag_s), serving_errors, batch_events(RUN_SUCCESS·RUN_FAILURE·대조 passed/failed) apply(3 추가). 대시보드 "서빙·배치" 줄, VM 메모리 세 VM. 서빙 배포(NRestarts 0, 복원 31.7초).
+- 서빙·배치 VM Ops Agent 설치(journald만, infra/vm/ops-agent-journald.yaml)는 권한 확인 대기.
+- F011: API허브 단건(kma_sfctm2) 정상, 기간(kma_sfctm3)은 403 "활용신청이 필요한 API" → 사용자 신청 중.
+
 ## 2026-12-13 23:15 — F034 Grafana 배포(통과는 서빙·배치 지표 뒤)
 - 결정 0031. `infra/grafana.tf`, `infra/grafana/`(데이터 출처·대시보드 Git), 수집 요청·응답 시간 로그 지표 2개. 공개 200·편집 403·재배포 복원 확인. Cloud Monitoring PromQL 플러그인 오류 → timeSeriesList.
 
