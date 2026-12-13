@@ -3,7 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import UTC, date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "models"))
@@ -109,3 +109,41 @@ class ServeLiveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryTest(unittest.TestCase):
+    """F035: 최근 정답 읽기."""
+
+    @staticmethod
+    def parquet(rows):
+        import io
+
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        buf = io.BytesIO()
+        pq.write_table(pa.Table.from_pylist(rows), buf)
+        return buf.getvalue()
+
+    def rows(self, d):
+        from datetime import datetime
+        at = datetime(d.year, d.month, d.day, 11, 5, tzinfo=UTC)  # 20:05 KST
+        base = {"service_date": d, "target_first_at": at}
+        return [base | {"status": "정답", "target_stop_id": 206000544, "y": 1},
+                base | {"status": "정답", "target_stop_id": 206000543, "y": 0},   # 다른 정류장
+                base | {"status": "관측 없음", "target_stop_id": 206000544, "y": None}]
+
+    def test_only_target_stop_labels_and_missing_days_skipped(self):
+        today = date(2026, 12, 14)
+        objs = {"live_label/service_date=2026-12-11/labels.parquet": self.parquet(self.rows(date(2026, 12, 11)))}
+
+        class G:
+            def gold_object(self, path):
+                return objs.get(path)
+        h = sl.load_history(G(), today, 206000544)
+        self.assertEqual(h, {"days": ["2026-12-11"], "trips": [{"date": "2026-12-11", "at": "20:05", "y": 1}]})
+
+    def test_bucket_error_gives_none(self):
+        class G:
+            def gold_object(self, path):
+                raise OSError("network")
+        self.assertIsNone(sl.load_history(G(), date(2026, 12, 14), 206000544))

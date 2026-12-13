@@ -7,12 +7,14 @@
 """
 import argparse
 import base64
+import io
 import json
 import logging
 import os
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta, timezone
@@ -35,6 +37,9 @@ TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service
 SEEK_BACK = timedelta(minutes=10)
 OUT = Path(os.environ.get("SERVING_OUT", ROOT / "data" / "serving"))
 PAGE = Path(__file__).with_name("serving_page.html")  # 폰 화면(F016)
+GOLD_PREFIX = os.environ.get("GOLD_PREFIX", "lake/gold/")  # 배치 gold_sync 대상(결정 0028)
+HISTORY_DAYS = 7
+HISTORY_EVERY = 3600  # 초. 배치(22:30)가 올린 정답을 다시 읽는 주기
 
 log = logging.getLogger("serve-live")
 
@@ -116,6 +121,16 @@ class Gcp:
         self.call(f"{PUBSUB}/v1/{SUBSCRIPTION}:seek",
                   {"time": when.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")})
 
+    def gold_object(self, path):
+        """gold 객체 바이트. 없으면 None."""
+        name = urllib.parse.quote(GOLD_PREFIX + path, safe="")
+        try:
+            return self.call(f"{STORAGE}/storage/v1/b/{BUCKET}/o/{name}?alt=media", timeout=60, raw=True)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+
     def archive_lines(self, service_date):
         """당일(KST)에 걸친 UTC 날짜 폴더 두 곳의 보관 파일 줄."""
         start = datetime(service_date.year, service_date.month, service_date.day, tzinfo=KST).astimezone(UTC)
@@ -131,6 +146,34 @@ class Gcp:
                 token = page.get("nextPageToken")
                 if not token:
                     break
+
+
+def history_rows(table, stop_id):
+    """정답 표에서 목표 정류장 '정답' 행만 [{date, at(KST HH:MM), y}](F035). y=1이 만석."""
+    out = []
+    for r in table.to_pylist():
+        if r["status"] != "정답" or r["target_stop_id"] != stop_id or r["target_first_at"] is None:
+            continue
+        out.append({"date": r["service_date"].isoformat(),
+                    "at": r["target_first_at"].astimezone(KST).strftime("%H:%M"), "y": int(r["y"])})
+    return sorted(out, key=lambda x: (x["date"], x["at"]))
+
+
+def load_history(gcp, today, stop_id, days=HISTORY_DAYS):
+    """오늘 전 days일의 배치 정답(gold/live_label). 파일이 없는 날은 건너뛰고, 오류면 None(화면은 실시간만)."""
+    import pyarrow.parquet as pq
+    loaded, trips = [], []
+    try:
+        for k in range(days, 0, -1):
+            d = (today - timedelta(days=k)).isoformat()
+            raw = gcp.gold_object(f"live_label/service_date={d}/labels.parquet")
+            if raw is not None:
+                loaded.append(d)
+                trips += history_rows(pq.read_table(io.BytesIO(raw)), stop_id)
+    except Exception as e:  # noqa: BLE001 — 기록 화면 때문에 실시간을 멈추지 않는다
+        log.warning("history load failed: %s", e)
+        return None
+    return {"days": loaded, "trips": trips}
 
 
 def restore(day, gcp):
@@ -203,6 +246,7 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     import live_lookup as lk
+    import feature_rules as fr
     import serve_predict as sp
 
     bundle = sp.Bundle()
@@ -217,11 +261,17 @@ def main():
     log.info("restored %s lines=%d seconds=%.1f", counts, len(day.lines), time.monotonic() - started)
     api = Api(args.host, args.port)
     last = 0.0
+    hist, hist_key = None, None
     while True:
         got, new, day = drain(day, gcp, new_day)
+        key = (day.date, int(time.monotonic() // HISTORY_EVERY))
+        if key != hist_key:
+            hist_key, hist = key, load_history(gcp, day.date, fr.TARGET_STOP_ID)
+            day.fresh = True
         if day.fresh or time.monotonic() - last >= args.every:
             last, day.fresh = time.monotonic(), False
             res = lk.lookup(day.sorted_lines(), bundle)
+            res["history"] = hist
             res["serving"] = {"lines": len(day.lines), "dup": day.dup,
                               "at": datetime.now(KST).isoformat(timespec="milliseconds")}
             body = json.dumps(res, ensure_ascii=False, default=str)
