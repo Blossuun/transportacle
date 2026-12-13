@@ -26,16 +26,17 @@ MAX_WORKERS = 8  # 다노선(F026) 동시 호출 수. 1분 안에 30여 건을 �
 
 
 def load_targets(path=None):
-    """대상 목록(F026, 결정 0027). 설정 파일이 없으면 3103 위치·제2테크노밸리 도착 두 건(기존과 같음).
-    파일 형식: {"location": ["routeId", ...], "arrival": ["stationId", ...]}. 3103·제2테크노밸리는 늘 포함."""
-    path = Path(path or os.environ.get("COLLECT_TARGETS") or Path(__file__).with_name("targets.json"))
-    if not path.exists():
+    """대상 목록. 경로가 없으면 3103 위치·제2테크노밸리 도착 두 건(3103 수집기, 기존과 같음).
+    경로가 있으면 그 파일의 대상만(다노선 수집기 collector-multi, F026·결정 0027 B안: 3103과 프로세스 분리).
+    파일 형식: {"location": ["routeId", ...], "arrival": ["stationId", ...]}. 3103 대상은 빼서 중복 호출하지 않는다."""
+    if path is None:
         return list(DEFAULT_TARGETS)
-    conf = json.loads(path.read_text(encoding="utf-8"))
-    routes = ["216000107"] + [str(r) for r in conf.get("location", []) if str(r) != "216000107"]
-    stations = ["204000060"] + [str(s) for s in conf.get("arrival", []) if str(s) != "204000060"]
-    return ([("location", LOCATION_PATH, {"routeId": r}) for r in dict.fromkeys(routes)]
-            + [("arrival", ARRIVAL_PATH, {"stationId": s}) for s in dict.fromkeys(stations)])
+    conf = json.loads(Path(path).read_text(encoding="utf-8"))
+    own = {("location", "216000107"), ("arrival", "204000060")}
+    routes = [r for r in dict.fromkeys(map(str, conf.get("location", []))) if ("location", r) not in own]
+    stations = [s for s in dict.fromkeys(map(str, conf.get("arrival", []))) if ("arrival", s) not in own]
+    return ([("location", LOCATION_PATH, {"routeId": r}) for r in routes]
+            + [("arrival", ARRIVAL_PATH, {"stationId": s}) for s in stations])
 
 
 TARGETS = load_targets()
@@ -377,9 +378,13 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "data" / "raw")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--daily", action="store_true", help="종료하지 않고 매일 같은 시간대를 수집한다")
+    parser.add_argument("--targets", type=Path, help="대상 파일(다노선 수집기). 없으면 3103만")
+    parser.add_argument("--service", default="collect", help="로그 이름: logs/<이름>/, 로그 service 필드")
     args = parser.parse_args()
 
-    log = get_logger("collect")
+    global TARGETS
+    TARGETS = load_targets(args.targets)
+    log = get_logger(args.service)
     key = load_key()
     publish = make_publisher(log)
     if args.once:

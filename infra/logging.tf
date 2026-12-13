@@ -38,7 +38,7 @@ resource "google_storage_bucket" "logs" {
 resource "google_logging_project_sink" "vm_logs_to_gcs" {
   name                   = "vm-logs-to-gcs"
   destination            = "storage.googleapis.com/${google_storage_bucket.logs.name}"
-  filter                 = "resource.type=\"gce_instance\" AND (log_id(\"collector_json\") OR log_id(\"journald\") OR log_id(\"syslog\"))"
+  filter                 = "resource.type=\"gce_instance\" AND (log_id(\"collector_json\") OR log_id(\"collector_multi_json\") OR log_id(\"journald\") OR log_id(\"syslog\"))"
   unique_writer_identity = true
 }
 

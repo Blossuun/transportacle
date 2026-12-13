@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F026 수집기 분리(결정 0027 B안)
+- `collect.py`에 `--targets`·`--service` 추가. 인자 없으면 3103 2건만(targets.json 자동 읽기 제거), 대상 파일에서는 3103 대상을 빼 36건(위치 21·도착 15).
+- `infra/vm/collector-multi.service`(새), Ops Agent `collector_multi_json` 수신기, sink 필터, P2 알림 2개(다노선 로그 없음·재시작), 런북 "P2 다노선 수집기".
+- 시험 21개 OK, terraform plan 3 추가·1 변경(아직 적용 안 함: 서비스 띄울 때 같이, F013 결과 뒤).
+
 ## 2026-12-13 — F026 다노선 수집 코드(통과는 VM 배포·하루 수집 뒤)
 - 수집기: 대상 목록을 `collector/targets.json`에서 읽음(없으면 기존 2건 그대로), 동시 8건 호출, 재시도는 회차마다 한꺼번에, Pub/Sub 속성·Kafka 키에 대상 ID.
 - 하류: `trip_logic.is_route_location`·`target_of` 추가, 중복 제거 키 (api, 대상, 분). 예측·정답·개발용 조회가 3103 위치 줄만 씀.

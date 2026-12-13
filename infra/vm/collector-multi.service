@@ -1,0 +1,18 @@
+# /etc/systemd/system/collector-multi.service (F026, 결정 0027 B안: 다노선 수집을 3103 수집기와 프로세스 분리)
+# 3103 수집기(collector.service)와 같은 코드, 대상·로그·원본·보류 파일만 다르다.
+[Unit]
+Description=transportacle multi-route collector (daily 16:00-22:00 KST)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=VM_USER
+WorkingDirectory=/home/VM_USER/transportacle
+Environment=PUBSUB_TOPIC=projects/transportacle/topics/bus-raw
+Environment=PUBSUB_PENDING=/home/VM_USER/transportacle/data/pubsub_pending_multi.jsonl
+ExecStart=/usr/bin/python3 /home/VM_USER/transportacle/collector/collect.py --daily --targets /home/VM_USER/transportacle/collector/targets.json --service collect-multi --out /home/VM_USER/transportacle/data/raw_multi
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

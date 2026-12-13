@@ -34,6 +34,12 @@
 - 확인: `logs/collect`의 `crashed` 이벤트와 traceback, `sudo journalctl -u collector`.
 - 조치: 원인 코드 수정. 10분 안 3회 이상이면 P1로 다룬다.
 
+## P2 다노선 수집기
+다노선 수집기(`collector-multi`, F026)가 멈췄거나 재시작했다. 3103 수집(`collector`)과는 프로세스가 달라 3103 예측에는 영향이 없다.
+1. `sudo systemctl status collector-multi`, `sudo journalctl -u collector-multi -n 50`
+2. `logs/collect-multi/오늘.jsonl` 마지막 줄의 `event`(crashed면 traceback)
+3. `collector/targets.json` 형식 오류면 고쳐서 `sudo systemctl restart collector-multi`. 급하면 `sudo systemctl stop collector-multi`로 멈춰도 3103은 그대로 돈다.
+
 ## P2 발행 보류
 - 뜻: Pub/Sub 발행 실패가 10분에 10건 이상. 실패분은 VM `data/pubsub_pending.jsonl`에 있고 다음 성공 때 다시 보낸다. 로컬 원본은 정상.
 - 확인: 로그 `pubsub_publish_failed`의 `error`(토큰·권한·네트워크), `pending` 수.

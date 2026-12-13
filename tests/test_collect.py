@@ -131,15 +131,14 @@ class CollectFailureRules(unittest.TestCase):
         self.assertNotIn("attempts", recs["location"])
 
     def test_targets_default_without_file(self):
-        self.assertEqual(collect.load_targets(self.out / "none.json"), collect.DEFAULT_TARGETS)
+        self.assertEqual(collect.load_targets(), collect.DEFAULT_TARGETS)
 
-    def test_targets_file_keeps_3103_first_and_collects_all(self):
+    def test_targets_file_excludes_3103_and_collects_all(self):
         conf = self.out / "targets.json"
         conf.write_text(json.dumps({"location": ["200000337", "216000107", "224000067"],
                                     "arrival": ["206000544", "204000060"]}), encoding="utf-8")
         targets = collect.load_targets(conf)
-        self.assertEqual([t[2] for t in targets], [{"routeId": "216000107"}, {"routeId": "200000337"},
-                                                   {"routeId": "224000067"}, {"stationId": "204000060"},
+        self.assertEqual([t[2] for t in targets], [{"routeId": "200000337"}, {"routeId": "224000067"},
                                                    {"stationId": "206000544"}])
         saved, collect.TARGETS = collect.TARGETS, targets
         try:
@@ -149,7 +148,7 @@ class CollectFailureRules(unittest.TestCase):
         self.assertEqual(sorted(collect.target_of(r) for r in recs),
                          sorted(next(iter(t[2].values())) for t in targets))
         lines = next((self.out / "raw").glob("*.jsonl")).read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(lines), 5)
+        self.assertEqual(len(lines), 3)
 
     def test_pubsub_pending_then_resent(self):
         env = {"PUBSUB_ENDPOINT": self.base, "GOOGLE_OAUTH_ACCESS_TOKEN": "t",

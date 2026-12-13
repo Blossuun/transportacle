@@ -6,6 +6,10 @@ logging:
       type: files
       include_paths:
         - /home/VM_USER/transportacle/logs/collect/*.jsonl
+    collector_multi_json:  # 다노선 수집기(F026). 로그 이름이 달라 3103 P1 알림에 섞이지 않는다
+      type: files
+      include_paths:
+        - /home/VM_USER/transportacle/logs/collect-multi/*.jsonl
     journald:
       type: systemd_journald
   processors:
@@ -22,6 +26,9 @@ logging:
     pipelines:
       collector:
         receivers: [collector_json]
+        processors: [parse_collector, collector_severity]
+      collector_multi:
+        receivers: [collector_multi_json]
         processors: [parse_collector, collector_severity]
       journal:
         receivers: [journald]

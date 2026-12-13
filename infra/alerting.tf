@@ -65,6 +65,60 @@ resource "google_monitoring_alert_policy" "collector_silent" {
   }
 }
 
+resource "google_logging_metric" "collector_multi_log_lines" {
+  name   = "collector_multi_log_lines"
+  filter = "log_id(\"collector_multi_json\")"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "collector_multi_silent" {
+  display_name          = "P2 다노선 수집기 로그 20분 없음"
+  severity              = "WARNING"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "collector_multi_json 20분 없음"
+    condition_absent {
+      filter   = "resource.type=\"gce_instance\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.collector_multi_log_lines.name}\""
+      duration = "1200s"
+      aggregations {
+        alignment_period   = "300s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+    }
+  }
+  documentation {
+    content   = "다노선 수집기(collector-multi)가 10분마다 남기는 로그가 20분 없다. 3103 수집과는 별개. ${local.runbook}#p2-다노선-수집기"
+    mime_type = "text/markdown"
+  }
+}
+
+resource "google_monitoring_alert_policy" "collector_multi_restart" {
+  display_name          = "P2 다노선 수집기 재시작"
+  severity              = "WARNING"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "collector-multi.service 종료·재시작"
+    condition_matched_log {
+      filter = "log_id(\"journald\") AND jsonPayload.MESSAGE:\"collector-multi.service\" AND (jsonPayload.MESSAGE:\"Main process exited\" OR jsonPayload.MESSAGE:\"Scheduled restart\")"
+    }
+  }
+  alert_strategy {
+    notification_rate_limit {
+      period = "1800s"
+    }
+    auto_close = "1800s"
+  }
+  documentation {
+    content   = "다노선 수집기가 비정상 종료해 systemd가 다시 띄웠다. ${local.runbook}#p2-다노선-수집기"
+    mime_type = "text/markdown"
+  }
+}
+
 resource "google_monitoring_alert_policy" "collector_retry_failures" {
   display_name          = "P1 수집 시간 초과·5xx 5분 5건 이상"
   severity              = "CRITICAL"
