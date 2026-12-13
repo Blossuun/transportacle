@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "pipeline"))
 import feature_rules as fr  # noqa: E402
 import serve_predict as sp  # noqa: E402
+import trip_logic as tl  # noqa: E402
 from runlog import KST, run, save_result  # noqa: E402
 
 BUCKET = "gs://transportacle-raw-1/raw"
@@ -170,7 +171,7 @@ def calendar_days():
 
 
 def process(d, raw, out_root, bundle, weather_info):
-    lines = raw.read_text(encoding="utf-8").splitlines()
+    lines, quality = tl.drop_duplicate_polls(raw.read_text(encoding="utf-8").splitlines())  # 원본은 그대로(S-4a)
     df, summ = sp.record(lines, bundle, d)
     out = out_root / f"service_date={d.isoformat()}"
     out.mkdir(parents=True, exist_ok=True)
@@ -181,7 +182,7 @@ def process(d, raw, out_root, bundle, weather_info):
     df.to_parquet(tmp, index=False)
     os.replace(tmp, out / "rows.parquet")
     result = {"service_date": d.isoformat(), "raw_file": rel(raw),
-              "raw_sha256": sha256(raw), "model_sha256": sha256(MODEL_FILE), **summ, "날씨 갱신": weather_info}
+              "raw_sha256": sha256(raw), "model_sha256": sha256(MODEL_FILE), "원본 품질": quality, **summ, "날씨 갱신": weather_info}
     save_result(summary, result, inputs=[raw, MODEL_FILE])
     print(f"{d} 버스 응답 {summ['버스 응답 수']}, 기록 응답 {summ['기록 응답 수']}, "
           f"확률 행 있는 응답 {summ['확률 행 있는 응답 수']}, 행 {summ['행 수']}, 확률 행 {summ['확률 행 수']}, "

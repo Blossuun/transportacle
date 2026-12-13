@@ -238,7 +238,7 @@ def process(d, stop_map):
     pred_summary = pdl.summary_path(d, pdl.GOLD)
     pred = pd.read_parquet(pdl.GOLD / f"service_date={d.isoformat()}" / "rows.parquet", columns=["trip_key", "status"])
     pred_keys = set(pred.loc[pred.status == "예측", "trip_key"])
-    lines = raw.read_text(encoding="utf-8").splitlines()
+    lines, quality = tl.drop_duplicate_polls(raw.read_text(encoding="utf-8").splitlines())  # 원본은 그대로(S-4a)
     df, summ = label_day(lines, d, stop_map, pred_keys)
     out = OUT / f"service_date={d.isoformat()}"
     out.mkdir(parents=True, exist_ok=True)
@@ -250,7 +250,7 @@ def process(d, stop_map):
     os.replace(tmp, out / "labels.parquet")
     cum = labeled_total(exclude=d) + summ["정답 붙은 편 수"]
     result = {"service_date": d.isoformat(), "raw_file": pdl.rel(raw), "raw_sha256": pdl.sha256(raw),
-              "prediction_summary": pdl.rel(pred_summary), **summ,
+              "prediction_summary": pdl.rel(pred_summary), "원본 품질": quality, **summ,
               "누적 정답 붙은 편 수(실행 시점)": cum, "판정 가능(실행 시점)": cum >= MIN_TRIPS}
     save_result(summary, result, inputs=[raw, pred_summary, out / "labels.parquet"])
     print(f"{d} 편 {summ['편 수']}, 정답 {summ['정답 편 수']}, 정답 붙은 편 {summ['정답 붙은 편 수']}, "

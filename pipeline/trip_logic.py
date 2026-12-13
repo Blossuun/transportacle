@@ -9,6 +9,7 @@ from datetime import datetime
 ROUTE_ID = 216000107
 LOST_AFTER_MS = 5 * 60 * 1000
 MAX_POLL_GAP_MS = 2 * 60 * 1000  # 수집 간격 60초. 이보다 길면 수집 공백
+MIN_POLL_GAP_MS = 30 * 1000  # 이보다 짧으면 간격 이상(중복 제거 뒤에도 남는 경우)
 WATERMARK_DELAY_MS = 30 * 1000
 NEW_TRIP_DROP = 2
 FRONT_MAX_SEQ = 9  # 노선 앞부분: 회차점 외 편 시작 정류장 7곳의 stationSeq 1~9(findings 12-13 F006)
@@ -56,6 +57,34 @@ def observations(record):
             "state_cd": _int(bus.get("stateCd")),
         })
     return result
+
+
+def drop_duplicate_polls(lines):
+    """원본 줄에서 같은 api·같은 요청 분(requested_at 앞 16자)의 두 번째 이후 줄을 뺀다(파생 표 전용, 원본 파일은 그대로).
+
+    12-10 21:59 수집기 종료 직전 반복 호출(troubleshooting #73)처럼 본문이 달라도 분이 같으면 중복으로 본다.
+    해석할 수 없는 줄은 그대로 남긴다(뒤 단계가 센다). 반환: (남긴 줄, {"중복 제거": api별 수, "간격 이상": api별 수}).
+    간격 이상은 남긴 줄에서 같은 api 연속 요청 간격이 MIN_POLL_GAP_MS 미만 또는 MAX_POLL_GAP_MS 초과인 수다.
+    """
+    kept, seen, dup, last, odd = [], set(), {}, {}, {}
+    for line in lines:
+        try:
+            r = json.loads(line)
+            api, at = r["api"], r["requested_at"]
+        except (ValueError, TypeError, KeyError):
+            kept.append(line)
+            continue
+        key = (api, at[:16])
+        if key in seen:
+            dup[api] = dup.get(api, 0) + 1
+            continue
+        seen.add(key)
+        kept.append(line)
+        ms = to_ms(at)
+        if api in last and not MIN_POLL_GAP_MS <= ms - last[api] <= MAX_POLL_GAP_MS:
+            odd[api] = odd.get(api, 0) + 1
+        last[api] = ms
+    return kept, {"중복 제거": dup, "간격 이상": odd}
 
 
 def is_new_trip(prev_seq, seq):
