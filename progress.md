@@ -2,6 +2,12 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F031 실패 처리 규칙(VM 배포는 22:00 뒤, 통과는 배포 확인 뒤)
+- 한 일: `collector/collect.py` — 실패 분류 `classify`(retry 시간 초과·연결·5xx / client 4xx / result_code), 두 API 첫 요청 뒤 남은 시간(50초 예산) 안에서만 재시도 최대 2회(백오프 2·4초, 재시도 제한 8초), 최종 응답만 requested_at 순 기록(재시도 시 `attempts`), 요청 로그에 kind·attempts. Pub/Sub 발행 실패는 `data/pubsub_pending.jsonl`에 보류, 다음 성공 때 100건씩 재발행. `infra/storage_archive.tf` — 실패 메시지 전용 토픽 `bus-raw-dead`(5회), 보관 구독 `bus-raw-dead-hold`.
+- 근거: 12-11 17:12~17:14 시간 초과 6건(각 약 20초, 연속 3분).
+- 검증: `tests/test_collect.py` 가짜 서버 5개 시험(5xx·시간 초과 2회 재시도 뒤 공백, 재시도 복구, 4xx·결과 코드 재시도 없음, 예산 소진 시 재시도 없음, 발행 보류 4건 → 재발행 후 보류 파일 삭제) 포함 17 OK. 실제 API --once 키 목록 변경 없음. Terraform 4 추가 1 수정(보관 구독 제자리), plan No changes, 구독 ACTIVE.
+- 남은 것: 22:00 뒤 VM 배포·재시작, 다음 수집일 그날 360줄·재시작 0 → passes.
+
 ## 2026-12-13 — F022 구독 파일 입력(통과는 22:22 대조 뒤)
 - 한 일: `predict_daily.py --source pubsub`(보관 구독 파일 rsync → `raw/pubsub_bus_raw` → requested_at 날짜별 모음 `raw/live_pubsub`, 재전달로 글자까지 같은 줄은 하나), `live_label.py --source pubsub`. 기본값은 rsync 유지(F021 통과·rsync 타이머 끄기 때 pubsub로 바꿈).
 - 중간 대조(17:33): 12-13 16:00~17:25 구독 모음 172줄 = VM 원본 172줄, 순서까지 같음. 구독 입력으로 예측·정답 끝까지 실행됨. unittest 12 OK.

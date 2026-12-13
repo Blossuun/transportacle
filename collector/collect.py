@@ -96,7 +96,14 @@ def load_key():
     sys.exit(".env에 DATA_GO_KR_KEY가 없습니다.")
 
 
-def fetch(key, api, path, params, tag):
+FETCH_TIMEOUT = 20   # 첫 요청
+RETRY_TIMEOUT = 8    # 재시도 요청
+RETRY_DELAYS = (2, 4)  # 결정 0026: 같은 분 안 지수 백오프 최대 2회
+MINUTE_BUDGET = 50   # 한 번의 수집(두 API)이 시작부터 이 초 안에 끝나야 다음 분을 놓치지 않는다
+OK_CODES = (0, 4)    # 0 정상, 4 결과 없음
+
+
+def fetch(key, api, path, params, tag, timeout=None):
     query = urllib.parse.urlencode({"serviceKey": key, "format": "json", **params})
     record = {
         "requested_at": datetime.now(KST).isoformat(timespec="milliseconds"),
@@ -109,7 +116,7 @@ def fetch(key, api, path, params, tag):
     }
     started = time.monotonic()
     try:
-        with urllib.request.urlopen(f"{BASE_URL}{path}?{query}", timeout=20) as res:
+        with urllib.request.urlopen(f"{BASE_URL}{path}?{query}", timeout=timeout or FETCH_TIMEOUT) as res:
             record["status"] = res.status
             record["body"] = res.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
@@ -134,6 +141,16 @@ def result_code(record):
         return json.loads(record["body"])["response"]["msgHeader"]["resultCode"]
     except (TypeError, ValueError, KeyError):
         return None
+
+
+def classify(record):
+    """실패 종류(결정 0026 결정 2). None 정상, retry 시간 초과·연결 오류·5xx, client 4xx, result_code 본문 결과 코드 오류."""
+    status = record["status"]
+    if status is None or status >= 500:
+        return "retry"
+    if status >= 400:
+        return "client"
+    return None if result_code(record) in OK_CODES else "result_code"
 
 
 METADATA_TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
@@ -161,25 +178,62 @@ def make_pubsub_publisher(log, topic):
             cache["token"], cache["until"] = data["access_token"], time.time() + data["expires_in"] - 60
         return cache["token"]
 
+    pending = Path(os.environ.get("PUBSUB_PENDING", ROOT / "data" / "pubsub_pending.jsonl"))
+    counts["resent"] = 0
+
+    def post(messages):
+        req = urllib.request.Request(
+            url, data=json.dumps({"messages": messages}).encode("utf-8"), method="POST",
+            headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as res:
+            json.load(res)
+
+    def pending_state():
+        lines = pending.read_text(encoding="utf-8").splitlines() if pending.exists() else []
+        oldest = json.loads(lines[0])["attributes"]["requested_at"] if lines else None
+        return {"pending": len(lines), "oldest_requested_at": oldest}
+
+    def resend():
+        """보류 파일을 100건씩 다시 보낸다. 중간에 실패하면 못 보낸 줄만 남긴다."""
+        lines = pending.read_text(encoding="utf-8").splitlines()
+        sent = 0
+        try:
+            for i in range(0, len(lines), 100):
+                post([json.loads(x) for x in lines[i:i + 100]])
+                sent = min(i + 100, len(lines))
+        except (OSError, ValueError, KeyError) as e:
+            pending.write_text("".join(x + "\n" for x in lines[sent:]), encoding="utf-8")
+            counts["resent"] += sent
+            log.warning("pubsub_resend_partial", extra={"data": {"resent": sent, **pending_state(),
+                                                                 "error": f"{type(e).__name__}: {e}"}})
+            return
+        pending.unlink()
+        counts["resent"] += sent
+        log.info("pubsub_resent", extra={"data": {"resent": sent}})
+
     def publish(record):
         payload = json.dumps(record, ensure_ascii=False).encode("utf-8")
         message = {"data": base64.b64encode(payload).decode("ascii"),
                    "attributes": {"api": record["api"], "requested_at": record["requested_at"]}}
         try:
-            req = urllib.request.Request(
-                url, data=json.dumps({"messages": [message]}).encode("utf-8"), method="POST",
-                headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as res:
-                json.load(res)
+            post([message])
             counts["published"] += 1
         except (OSError, ValueError, KeyError) as e:  # URLError·HTTPError·시간 초과는 OSError
             counts["failed"] += 1
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            with open(pending, "a", encoding="utf-8") as f:  # 결정 0026: 버리지 않고 보류, 다음 성공 때 다시 보냄
+                f.write(json.dumps(message) + "\n")
             log.error("pubsub_publish_failed", extra={"data": {"api": record["api"], "requested_at": record["requested_at"],
-                                                               "error": f"{type(e).__name__}: {e}"}})
+                                                               "error": f"{type(e).__name__}: {e}", **pending_state()}})
+            return
+        if pending.exists():
+            resend()
 
     def flush():
         log.info("pubsub_counts", extra={"data": dict(counts)})
-        counts.update(published=0, failed=0)
+        if pending.exists():
+            log.warning("pubsub_pending", extra={"data": pending_state()})
+        counts.update(published=0, failed=0, resent=0)
 
     publish.flush = flush
     log.info("pubsub_ready", extra={"data": {"topic": topic}})
@@ -239,16 +293,34 @@ def make_kafka_publisher(log):
 TARGETS_BY_API = {api: next(iter(params.values())) for api, _, params in TARGETS}
 
 
-def collect_once(key, out_dir, tag, publish=None):
+def collect_once(key, out_dir, tag, publish=None, log=None):
+    """두 API를 한 번씩 부르고, 시간 초과·연결 오류·5xx만 남은 시간 안에서 다시 부른다(결정 0026 결정 2).
+    4xx·결과 코드 오류는 다시 불러도 같으므로 재시도하지 않는다. 최종 응답만 requested_at 순으로 적는다."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    records = []
-    for api, path, params in TARGETS:
-        record = fetch(key, api, path, params, tag)
+    started = time.monotonic()
+    records = [fetch(key, api, path, params, tag) for api, path, params in TARGETS]
+    attempts = [1] * len(records)
+    for delay in RETRY_DELAYS:
+        for i, (api, path, params) in enumerate(TARGETS):
+            if classify(records[i]) != "retry":
+                continue
+            if time.monotonic() - started + delay + RETRY_TIMEOUT > MINUTE_BUDGET:
+                continue
+            if log:
+                log.warning("retry", extra={"data": {"api": api, "attempt": attempts[i] + 1,
+                                                     "status": records[i]["status"], "error": records[i]["error"]}})
+            time.sleep(delay)
+            records[i] = fetch(key, api, path, params, tag, timeout=RETRY_TIMEOUT)
+            attempts[i] += 1
+    for record, n in zip(records, attempts):
+        if n > 1:
+            record["attempts"] = n
+    records.sort(key=lambda r: r["requested_at"])
+    for record in records:
         with open(out_dir / f"{record['requested_at'][:10]}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
         if publish:
             publish(record)
-        records.append(record)
     return records
 
 
@@ -273,7 +345,7 @@ def main():
     publish = make_publisher(log)
     if args.once:
         log.info("once", extra={"data": {"tag": args.tag, "out": args.out}})
-        for record in collect_once(key, args.out, args.tag, publish):
+        for record in collect_once(key, args.out, args.tag, publish, log):
             print(
                 record["requested_at"][11:19], record["api"], "status", record["status"],
                 "resultCode", result_code(record), record["error"] or "", flush=True,
@@ -325,15 +397,15 @@ def run_window(key, args, log, start, end, publish):
             continue
         if now >= end:
             break
-        records = collect_once(key, args.out, args.tag, publish)
+        records = collect_once(key, args.out, args.tag, publish, log)
         collected += 1
         for r in records:
-            code = result_code(r)
-            ok = code in (0, 4)
+            kind = classify(r)
+            ok = kind is None
             failed += not ok
             log.log(logging.INFO if ok else logging.ERROR, "request", extra={"data": {
-                "api": r["api"], "status": r["status"], "resultCode": code,
-                "error": r["error"], "elapsed_ms": r["elapsed_ms"],
+                "api": r["api"], "status": r["status"], "resultCode": result_code(r), "kind": kind,
+                "attempts": r.get("attempts", 1), "error": r["error"], "elapsed_ms": r["elapsed_ms"],
                 **({} if ok else {"body": (r["body"] or "")[:500]}),
             }})
         late = (now - next_at).total_seconds()

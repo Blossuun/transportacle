@@ -34,8 +34,43 @@ resource "google_pubsub_subscription" "bus_raw_archive" {
   message_retention_duration = "604800s"
   ack_deadline_seconds       = 300
 
+  # 결정 0026 결정 2: 5회 실패한 메시지는 실패 메시지 전용 토픽으로 보낸다(버리지 않고 7일 보관)
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.bus_raw_dead.id
+    max_delivery_attempts = 5
+  }
+
   depends_on = [
     google_storage_bucket_iam_member.pubsub_writer,
     google_storage_bucket_iam_member.pubsub_bucket_reader,
   ]
+}
+
+# 실패 메시지 전용 토픽과 보관용 구독(구독이 없으면 토픽에 온 메시지는 사라진다)
+resource "google_pubsub_topic" "bus_raw_dead" {
+  name                       = "bus-raw-dead"
+  message_retention_duration = "604800s"
+}
+
+resource "google_pubsub_subscription" "bus_raw_dead_hold" {
+  name                       = "bus-raw-dead-hold"
+  topic                      = google_pubsub_topic.bus_raw_dead.id
+  message_retention_duration = "604800s"
+  ack_deadline_seconds       = 60
+  expiration_policy {
+    ttl = ""
+  }
+}
+
+# Pub/Sub 서비스 에이전트가 실패 메시지를 옮기려면 전용 토픽 발행과 원래 구독 구독 권한이 필요하다
+resource "google_pubsub_topic_iam_member" "dead_publisher" {
+  topic  = google_pubsub_topic.bus_raw_dead.id
+  role   = "roles/pubsub.publisher"
+  member = local.pubsub_agent
+}
+
+resource "google_pubsub_subscription_iam_member" "archive_subscriber" {
+  subscription = google_pubsub_subscription.bus_raw_archive.id
+  role         = "roles/pubsub.subscriber"
+  member       = local.pubsub_agent
 }
