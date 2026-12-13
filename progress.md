@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 23:45 — F025 통과, F011 2단계, F034 Ops Agent
+- F025: 도착 API 오늘 1,100건 모두 정상 → 계획 호출 수가 10,000의 80% 이하(위치 79%, 도착 58%). passes true.
+- F011 2단계: API허브 시간자료 = 학습 ASOS(960시간 같음). 다음: 서빙에 당일 날씨 붙이기.
+- F034: 서빙·배치 VM Ops Agent(journald) 설치, 메모리 +125MiB/+112MiB, 로그 유입 확인. 서빙 지연은 12-14 16:00, 배치 줄은 12-14 22:30 뒤 확인.
+
 ## 2026-12-13 23:15 — F034 서빙·배치 지표 준비(Ops Agent 설치 전)
 - 로그 지표 serving_lag_s(새 3103 위치 줄로 재계산할 때만 lag_s), serving_errors, batch_events(RUN_SUCCESS·RUN_FAILURE·대조 passed/failed) apply(3 추가). 대시보드 "서빙·배치" 줄, VM 메모리 세 VM. 서빙 배포(NRestarts 0, 복원 31.7초).
 - 서빙·배치 VM Ops Agent 설치(journald만, infra/vm/ops-agent-journald.yaml)는 권한 확인 대기.
