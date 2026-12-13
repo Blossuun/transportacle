@@ -93,7 +93,7 @@
       "import 뒤 terraform plan이 변경 0(No changes)인지 확인한다",
       "저장소에 상태 파일·키·tfvars 비밀값이 커밋되지 않았는지 git ls-files로 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F020",

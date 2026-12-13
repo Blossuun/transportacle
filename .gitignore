@@ -13,3 +13,11 @@ catboost_info/
 # Claude Code 개인 설정
 .claude/settings.local.json
 CLAUDE.local.md
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+infra/generated.tf

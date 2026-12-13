@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F019 Terraform으로 기존 자원 관리
+- 한 일: Terraform 1.x 설치(winget). 상태 버킷 `gs://transportacle-tfstate`(us-central1, 버전 관리, 공개 차단)를 gcloud로 만들고 `infra/`(versions·variables·main·imports.tf)에서 GCS 백엔드로 씀. VM `collector`와 버킷 `transportacle-raw-1`을 import 블록으로 가져옴. 인증은 `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`(ADC 없음).
+- 검증: `terraform init` GCS 백엔드 성공. import 적용 "2 imported, 0 added, 0 changed, 0 destroyed", 뒤 `plan -detailed-exitcode` "No changes" exit 0. VM RUNNING·e2-micro 그대로. 커밋 파일에 ssh 키·이메일·상태 파일 없음(grep 0건, .gitignore에 tfstate·tfvars·.terraform).
+- 다음 세션이 알아야 할 것: terraform.exe는 PATH 갱신 전이라 `$LOCALAPPDATA/Microsoft/WinGet/Packages/Hashicorp.Terraform_*/terraform.exe`로 부른다(새 셸에선 `terraform`). VM metadata(ssh-keys)와 부트 이미지는 ignore_changes. 다음 기능은 F020.
+
 ## 2026-12-13 — 구조 변경: 역할별 분리(결정 0024), F008 측정 1~5
 - 한 일: 사용자 승인으로 F008 절차 1~5를 `gcloud compute ssh`로 실행(e2-micro는 상한 435 MiB에서 exit 137, 판정선 초과). 사용자 지적("역할별로 분리해")으로 6단계(수집기 사양 상향)를 멈추고 결정 0024(수집 e2-micro·Pub/Sub 전달·GCS 구독 보관·서빙 VM→Cloud Run·Cloud Run Job 배치·Terraform)를 승인받아 작성. 0021은 결정 1~3만 대체.
 - 기능 목록(사용자 승인): F019 Terraform, F020 Pub/Sub 발행, F021 GCS 구독 보관, F022 구독 파일 읽기, F023 서빙 구독 소비·복구, F024 Cloud Run 이전 추가. F008(서빙 VM 측정), F010(Cloud Run Job), F013(운영 한도), F015(서빙 VM API), F017(역할별 비용) 수정. 순서: F019→F020→F021→F022→F008→F023→F009→…
