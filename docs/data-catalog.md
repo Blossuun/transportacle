@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-12 00:49
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-13 17:33
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -24,7 +24,9 @@
 | bronze | `web_university_calendar` | 경기 남부 대학 학사일정 (개강·시험·종강·계절학기) | 2023-03 ~ 2027-01 | 1 | 18.9KB | - | 사실 정보 | 없음 |
 | silver | `calendar_day` | 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건) | 2023-12-01 ~ 2027-12-31 | 1 | 16.0KB | 1,492 | - | 없음 |
 | bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 2 | 21.0MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
-| gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 55.5KB | 3,249 | - | 없음(차량번호 없음, vehId만) |
+| bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 174 | 2.4MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 1 | 2.4MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 54.4KB | 3,085 | - | 없음(차량번호 없음, vehId만) |
 | gold | `live_label` | 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017) | 2026-12-10 ~ 2026-12-11 | 2 | 25.4KB | 21 | - | 없음(차량번호 없음, vehId만) |
 
 ## 상세
@@ -188,6 +190,20 @@
 - **형식**: JSONL(요청 1건 = 1줄)
 - **출처**: gs://transportacle-raw-1/raw (경기도 버스위치·도착 API 원본, VM 22:15 백업)
 - **다시 받기**: uv run --group model models/predict_daily.py (gcloud storage rsync)
+
+### `live_raw_pubsub_objects`
+
+- **위치**: `data/lake/raw/pubsub_bus_raw/*/*.jsonl`
+- **형식**: JSONL(메시지 1건 = 1줄, 수집기 원본 줄과 같음)
+- **출처**: gs://transportacle-raw-1/pubsub/bus-raw (구독 bus-raw-archive, 결정 0024)
+- **다시 받기**: uv run --group model models/predict_daily.py --source pubsub
+
+### `live_raw_pubsub`
+
+- **위치**: `data/lake/raw/live_pubsub/*.jsonl`
+- **형식**: JSONL(요청 1건 = 1줄)
+- **출처**: live_raw_pubsub_objects
+- **다시 받기**: uv run --group model models/predict_daily.py --source pubsub
 
 ### `prediction_m2`
 

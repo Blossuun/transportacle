@@ -30,6 +30,10 @@ from runlog import KST, run, save_result  # noqa: E402
 
 BUCKET = "gs://transportacle-raw-1/raw"
 LIVE = ROOT / "data/lake/raw/live_vm"
+PUBSUB_BUCKET = "gs://transportacle-raw-1/pubsub/bus-raw"  # 보관 구독(F021): UTC 날짜 폴더, 파일마다 메시지 여러 줄
+PUBSUB_OBJECTS = ROOT / "data/lake/raw/pubsub_bus_raw"     # 구독 파일 그대로
+PUBSUB_DAILY = ROOT / "data/lake/raw/live_pubsub"          # requested_at(KST) 날짜별로 모은 파일
+SOURCE = BUCKET
 MANIFEST = ROOT / "data/lake/manifest.jsonl"
 GOLD = ROOT / "data/lake/gold/prediction_m2"
 BACKUP_ROOT = ROOT / "data/lake/work/weather_backup"
@@ -61,6 +65,43 @@ def pull():
         fail(f"gcloud storage rsync 종료 코드 {rc}")
 
 
+def pull_pubsub():
+    """보관 구독 파일 → PUBSUB_OBJECTS(그대로) → PUBSUB_DAILY(날짜별 모음)."""
+    gcloud = shutil.which("gcloud")
+    if gcloud is None:
+        fail("gcloud CLI가 없다. 설치 후 `gcloud auth login`, 또는 --no-pull로 받은 파일만 쓴다")
+    PUBSUB_OBJECTS.mkdir(parents=True, exist_ok=True)
+    rc = subprocess.run([gcloud, "storage", "rsync", "--recursive", PUBSUB_BUCKET, PUBSUB_OBJECTS.as_posix()]).returncode
+    if rc != 0:
+        fail(f"gcloud storage rsync 종료 코드 {rc}")
+    print(f"구독 파일 모음: {assemble_pubsub(PUBSUB_OBJECTS, PUBSUB_DAILY)}", flush=True)
+
+
+def assemble_pubsub(objects, daily):
+    """구독 파일의 줄을 requested_at 앞 10자(KST 날짜)별 jsonl로 모은다.
+    줄은 requested_at 순, 글자까지 같은 줄(재전달)은 하나만 둔다. 내용이 같으면 파일을 다시 쓰지 않는다."""
+    days = {}
+    for f in sorted(objects.rglob("*.jsonl")):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                days.setdefault(json.loads(line)["requested_at"][:10], set()).add(line)
+    daily.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for d, lines in sorted(days.items()):
+        text = "".join(x + "\n" for x in sorted(lines, key=lambda x: (json.loads(x)["requested_at"], x)))
+        target = daily / f"{d}.jsonl"
+        if not target.exists() or target.read_text(encoding="utf-8") != text:
+            target.write_text(text, encoding="utf-8", newline="\n")
+        out[d] = len(lines)
+    return out
+
+
+def use_source(name):
+    """원본 입력을 고른다: rsync(VM 파일 사본, live_vm) 또는 pubsub(보관 구독 모음, live_pubsub)."""
+    global LIVE, SOURCE
+    LIVE, SOURCE = (PUBSUB_DAILY, PUBSUB_BUCKET) if name == "pubsub" else (ROOT / "data/lake/raw/live_vm", BUCKET)
+
+
 def live_dates():
     out = []
     for p in sorted(LIVE.glob("*.jsonl")):
@@ -84,7 +125,7 @@ def add_manifest(paths):
         if (name, digest) in have:
             continue
         entry = {"path": name, "bytes": p.stat().st_size, "sha256": digest,
-                 "source": f"gs://transportacle-raw-1/raw/{p.name}",
+                 "source": f"{SOURCE}/{p.name}" if SOURCE == BUCKET else f"{SOURCE} (requested_at 날짜별 모음)",
                  "fetched_at": datetime.now(KST).isoformat(timespec="seconds")}
         with open(MANIFEST, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -197,12 +238,15 @@ def main():
     ap.add_argument("--no-pull", action="store_true", help="버킷에서 받지 않고 live_vm에 있는 파일만 쓴다")
     ap.add_argument("--no-weather", action="store_true", help="날씨 갱신을 건너뛴다(결측은 기록에 남음)")
     ap.add_argument("--redo", action="store_true", help="이미 처리한 날짜도 다시 처리한다")
+    ap.add_argument("--source", choices=["rsync", "pubsub"], default="rsync",
+                    help="원본: rsync(VM 파일 사본) 또는 pubsub(보관 구독 파일, 결정 0024)")
     a = ap.parse_args()
+    use_source(a.source)
 
     now = datetime.now(KST)
     yesterday = now.date() - timedelta(days=1)
     if not a.no_pull:
-        pull()
+        pull_pubsub() if a.source == "pubsub" else pull()
     days = live_dates()
     added = add_manifest([LIVE / f"{d.isoformat()}.jsonl" for d in days])
     print(f"매니페스트 추가 {added}줄", flush=True)

@@ -275,7 +275,10 @@ def main():
     ap.add_argument("--date", action="append", type=lambda s: datetime.fromisoformat(s).date(), default=[],
                     help="처리할 날짜(여러 번 줄 수 있음)")
     ap.add_argument("--redo", action="store_true", help="이미 처리한 날짜도 다시 처리한다")
+    ap.add_argument("--source", choices=["rsync", "pubsub"], default="rsync",
+                    help="원본: rsync(live_vm) 또는 pubsub(predict_daily --source pubsub가 모은 live_pubsub)")
     a = ap.parse_args()
+    pdl.use_source(a.source)
 
     days = a.date or pdl.live_dates()
     candidates = []

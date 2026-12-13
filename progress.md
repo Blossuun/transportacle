@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F022 구독 파일 입력(통과는 22:22 대조 뒤)
+- 한 일: `predict_daily.py --source pubsub`(보관 구독 파일 rsync → `raw/pubsub_bus_raw` → requested_at 날짜별 모음 `raw/live_pubsub`, 재전달로 글자까지 같은 줄은 하나), `live_label.py --source pubsub`. 기본값은 rsync 유지(F021 통과·rsync 타이머 끄기 때 pubsub로 바꿈).
+- 중간 대조(17:33): 12-13 16:00~17:25 구독 모음 172줄 = VM 원본 172줄, 순서까지 같음. 구독 입력으로 예측·정답 끝까지 실행됨. unittest 12 OK.
+- 남은 것: 22:22 rsync·구독 두 입력으로 12-13 prediction_m2·live_label 같음 확인(`data/lake/work/f022`) → passes.
+
 ## 2026-12-13 — F030 Ops Agent 로그 수집(통과는 22:00 뒤)
 - 한 일: `infra/logging.tf`(수집기 SA logWriter·metricWriter, 보관 버킷 `transportacle-logs`, 싱크 `vm-logs-to-gcs`) apply. VM에 Ops Agent 2.74.0 설치, 설정 `infra/vm/ops-agent-config.yaml`(수집기 JSON 파일 + journald).
 - 검증: 메모리 판정선 안(사용 536.5/868.1 MiB, Agent 약 210 MiB, findings). Cloud Logging `collector_json`에 시험 줄 45초 안 검색, 심각도 파싱됨. plan No changes.
