@@ -2,6 +2,12 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 밤 — F032 VM 꺼짐 알림, 로그 버킷 오탐 정리, F011 1단계
+- `vm_down`(P1, uptime 지표 5분 없음, collector·serving·batch, 인스턴스별) plan 1 추가 → apply. 필터를 metric.labels.instance_name으로 고쳐 다시 apply(세 VM 지표 일치 확인). runbook "P1 VM 꺼짐".
+- 기존 채널: 이메일 1개, 정책 11개 + vm_down, 예산 알림 있음. 남은 것: 모바일 앱 채널(사용자가 Google Cloud 앱 로그인 필요), 일부러 일으킨 알림 수신 시험.
+- 로그 보관 버킷 0개는 VM 권한으로 잘못 센 오탐(troubleshooting #132), 실제 24개.
+- F011: 당일 날씨 후보 표(data-sources). 다음 단계는 사용자 신청 필요.
+
 ## 2026-12-13 22:32 — 다노선 수집기 배포(사용자 승인)
 - collector-multi active, Ops Agent 설정, Terraform 다노선 지표·알림·싱크 적용, 로그 검색 확인. 12-14 16:00 수집 시작 → 하루 뒤 F026 판정, 이어서 F027·F028.
 

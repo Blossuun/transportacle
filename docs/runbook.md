@@ -29,6 +29,11 @@
 - 확인: `sudo journalctl -k | grep -i "out of memory"`, 죽은 프로세스 이름, `free -m`, `ps -eo rss,comm --sort=-rss | head`.
 - 조치: 수집기가 죽었으면 재시작 확인. Ops Agent가 원인이면 지표 수집(otelopscol) 끄기 검토(findings "Ops Agent 설치 전후").
 
+## P1 VM 꺼짐
+- 알림 본문의 VM 이름(collector·serving·batch)을 본다. `gcloud compute instances describe <이름> --zone us-central1-a --format="value(status)"`.
+- TERMINATED면 `gcloud compute instances start <이름> --zone us-central1-a`. collector는 시작 뒤 `systemctl is-active collector collector-multi`, 수집 시간이면 그 분 원본 줄이 느는지 본다.
+- RUNNING인데 알림이면 지표 수집 문제일 수 있다: 시리얼 콘솔 `gcloud compute instances get-serial-port-output <이름> --zone us-central1-a | tail`.
+
 ## P2 수집기 재시작
 - 뜻: 수집기가 비정상 종료해 systemd가 다시 띄웠다.
 - 확인: `logs/collect`의 `crashed` 이벤트와 traceback, `sudo journalctl -u collector`.

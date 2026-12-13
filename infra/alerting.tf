@@ -189,6 +189,33 @@ resource "google_monitoring_alert_policy" "vm_oom" {
   }
 }
 
+resource "google_monitoring_alert_policy" "vm_down" {
+  display_name          = "P1 VM 꺼짐(가동 시간 지표 5분 없음)"
+  severity              = "CRITICAL"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "collector·serving·batch uptime 없음"
+    condition_absent {
+      filter   = "resource.type=\"gce_instance\" AND metric.type=\"compute.googleapis.com/instance/uptime\" AND metric.labels.instance_name=one_of(\"collector\",\"serving\",\"batch\")"
+      duration = "300s"
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_MAX"
+        cross_series_reducer = "REDUCE_MAX"
+        group_by_fields      = ["metric.label.instance_name"]
+      }
+    }
+  }
+  alert_strategy {
+    auto_close = "1800s"
+  }
+  documentation {
+    content   = "VM이 멈췄거나 꺼졌다(수집기면 데이터가 새는 중). ${local.runbook}#p1-vm-꺼짐"
+    mime_type = "text/markdown"
+  }
+}
+
 # ---- P2 ----
 resource "google_monitoring_alert_policy" "collector_restart" {
   display_name          = "P2 수집기 재시작"
