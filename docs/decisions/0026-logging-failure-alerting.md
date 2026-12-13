@@ -45,6 +45,7 @@
 - **O3 매일 자동 대조**: 일 배치(F010)가 수집·발행·보관·예측·정답 수를 대조해 지표로 남기고 어긋나면 P2.
 - 넣지 않음: 알림↔조치 기록 자동 연결(O4, 이 규모에선 이르다), 분산 추적 OpenTelemetry trace(O5, `(api, requested_at)` 키로 충분).
 - 방향(사용자 12-13): 나중에 Grafana 하나로 모든 구간을 감시한다. 그래서 구간마다 수치를 Cloud Monitoring 지표나 SQL로 조회 가능한 표로 남긴다.
+- 화면 도구(사용자 12-13 "Grafana 추가해"): Grafana를 Cloud Run에 직접 운영(F034). 비교: Cloud Monitoring 대시보드(운영 없음·무료지만 BigQuery 일반 표를 못 띄움), Looker Studio(실시간 감시·알림 없음), Datadog(유료·과함), Prometheus(Cloud Monitoring과 중복), Metabase·Superset(BI 위주). 알림은 Cloud Monitoring 한 곳(Grafana가 죽어도 알림은 온다).
 
 ## 남은 위험
 - Ops Agent의 e2-micro 메모리 사용량 미확인(설치 전후 측정으로 판정).

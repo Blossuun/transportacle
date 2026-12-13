@@ -2,6 +2,9 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F034 Grafana 전 구간 대시보드 추가(사용자 승인)
+- Grafana·Cloud Monitoring 대시보드·Looker Studio·Datadog·Prometheus·Metabase 비교 뒤 Grafana(Cloud Run 직접 운영) 선택. 이유: 운영 지표와 BigQuery 품질 수치를 한 화면에 모을 수 있는 유일한 후보. 알림은 Cloud Monitoring 유지. 순서는 F029 뒤(서빙·배치·품질 수치가 먼저 있어야 함).
+
 ## 2026-12-13 — F032 알림(이메일)·예산, 결정 0026 보강 O1·O2(F032 통과는 앱 채널 뒤)
 - F032: `infra/alerting.tf` 로그 기반 지표 3, 정책 8(P1 4: 로그 20분 없음·재시도 뒤 실패 5분 5건·4xx·결과 코드·OOM / P2 4: 재시작·발행 실패·보관 지연·실패 메시지), 이메일 채널, 월 예산 140,000원(크레딧 제외, 50·90·100%·예측 100%). 주소·결제 계정은 Git 제외 `terraform.tfvars`. 대응 절차 `docs/runbook.md`. 시험: 09:28:45 UTC 시험 로그 → 09:29 메일 도착(사용자 확인). 첫 시험은 정책 생성 89초 뒤라 미도착(#128). 남은 것: 모바일 앱 채널(사용자 앱 로그인 뒤), 해결 알림 확인.
 - O1: 수집기 로그에 service·version(collect.py 해시)·run_id, request·retry에 requested_at. 진행 표시줄은 터미널에서만. 이벤트 사전 `docs/log-events.md`. 시험 17 OK. VM 배포는 F031과 함께 22:30.

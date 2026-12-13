@@ -324,6 +324,19 @@
     "passes": false
   },
   {
+    "id": "F034",
+    "category": "ops",
+    "tasks_ref": "결정 0026 보강(Grafana 전 구간 감시)",
+    "description": "Cloud Run에 Grafana를 띄워 Cloud Monitoring 지표(수집·전달·보관·VM·서빙·배치)와 BigQuery(로그·매일 대조·모델 품질)를 한 화면에서 본다. 대시보드는 Git의 JSON으로 관리하고 Terraform으로 배포한다. 알림은 Cloud Monitoring에 둔다",
+    "steps": [
+      "Grafana 서비스·서비스 계정(키 없이)·데이터 출처를 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "대시보드 한 장에서 수집 요청·실패 종류·응답 시간, Pub/Sub 발행·지연, VM 메모리, 서빙 응답 시간·오류, 일 배치 성공·대조 결과, 날짜별 Brier·ECE가 모두 보이는지 확인한다",
+      "Grafana를 재배포해도 대시보드가 Git JSON에서 그대로 복원되는지 확인한다",
+      "로그인 없이 공개 접근이 안 되는지 확인한다"
+    ],
+    "passes": false
+  },
+  {
     "id": "F011",
     "category": "core",
     "tasks_ref": "S-17",
