@@ -1,4 +1,5 @@
 import argparse
+import base64
 import json
 import logging
 import os
@@ -135,8 +136,81 @@ def result_code(record):
         return None
 
 
+METADATA_TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+
+
+def make_pubsub_publisher(log, topic):
+    """원본 응답을 Pub/Sub 토픽에 REST로 발행한다(결정 0024 결정 2, 표준 라이브러리만).
+
+    토큰은 GOOGLE_OAUTH_ACCESS_TOKEN이 있으면 그것을, 없으면 VM 메타데이터 서버에서 받는다.
+    발행이 실패해도 예외를 내지 않는다. 로컬 파일 쓰기와 수집은 계속된다.
+    """
+    endpoint = os.environ.get("PUBSUB_ENDPOINT", "https://pubsub.googleapis.com/v1").rstrip("/")
+    url = f"{endpoint}/{topic}:publish"
+    cache = {"token": None, "until": 0.0}
+    counts = {"published": 0, "failed": 0}
+
+    def token():
+        fixed = os.environ.get("GOOGLE_OAUTH_ACCESS_TOKEN")
+        if fixed:
+            return fixed
+        if cache["token"] is None or time.time() >= cache["until"]:
+            req = urllib.request.Request(METADATA_TOKEN_URL, headers={"Metadata-Flavor": "Google"})
+            with urllib.request.urlopen(req, timeout=5) as res:
+                data = json.load(res)
+            cache["token"], cache["until"] = data["access_token"], time.time() + data["expires_in"] - 60
+        return cache["token"]
+
+    def publish(record):
+        payload = json.dumps(record, ensure_ascii=False).encode("utf-8")
+        message = {"data": base64.b64encode(payload).decode("ascii"),
+                   "attributes": {"api": record["api"], "requested_at": record["requested_at"]}}
+        try:
+            req = urllib.request.Request(
+                url, data=json.dumps({"messages": [message]}).encode("utf-8"), method="POST",
+                headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as res:
+                json.load(res)
+            counts["published"] += 1
+        except (OSError, ValueError, KeyError) as e:  # URLError·HTTPError·시간 초과는 OSError
+            counts["failed"] += 1
+            log.error("pubsub_publish_failed", extra={"data": {"api": record["api"], "requested_at": record["requested_at"],
+                                                               "error": f"{type(e).__name__}: {e}"}})
+
+    def flush():
+        log.info("pubsub_counts", extra={"data": dict(counts)})
+        counts.update(published=0, failed=0)
+
+    publish.flush = flush
+    log.info("pubsub_ready", extra={"data": {"topic": topic}})
+    return publish
+
+
 def make_publisher(log):
-    """KAFKA_BOOTSTRAP가 있으면 원본 응답을 bus.raw.<api> 토픽에도 보낸다. 없으면 파일에만 쓴다."""
+    """원본 응답을 파일 밖으로도 보낸다. PUBSUB_TOPIC이 있으면 Pub/Sub, KAFKA_BOOTSTRAP이 있으면 bus.raw.<api> 토픽.
+    둘 다 없으면 파일에만 쓴다."""
+    publishers = []
+    topic = os.environ.get("PUBSUB_TOPIC")
+    if topic:
+        publishers.append(make_pubsub_publisher(log, topic))
+    kafka = make_kafka_publisher(log)
+    if kafka:
+        publishers.append(kafka)
+    if not publishers:
+        return None
+    if len(publishers) == 1:
+        return publishers[0]
+
+    def publish(record):
+        for p in publishers:
+            p(record)
+
+    publish.flush = lambda: [p.flush() for p in publishers]
+    return publish
+
+
+def make_kafka_publisher(log):
+    """KAFKA_BOOTSTRAP가 있으면 원본 응답을 bus.raw.<api> 토픽에 보낸다."""
     bootstrap = os.environ.get("KAFKA_BOOTSTRAP")
     if not bootstrap:
         return None

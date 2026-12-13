@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F020 Pub/Sub 발행 (진행 중, 당일 대조 대기)
+- 한 일: `infra/pubsub.tf`(API 사용, 토픽 `bus-raw` 보존 7일, 수집기 SA 발행 권한) apply "3 added". `collector/collect.py`에 `make_pubsub_publisher`(REST, 토큰은 GOOGLE_OAUTH_ACCESS_TOKEN 또는 메타데이터 서버, 실패해도 예외 없이 로그 `pubsub_publish_failed`, 창 끝에 `pubsub_counts`). VM 배포 14:05:40 KST: collect.py 교체(이전본 `collect.py.bak-20261213`), `/etc/systemd/system/collector.service.d/pubsub.conf`(저장소 `infra/vm/collector-pubsub.conf`), 재시작 active.
+- 검증: PC `--once` → 임시 구독에서 location·arrival 2건 받음, published 2. 엔드포인트 127.0.0.1:9로 막고 `--once` → 로컬 2줄, failed 2, exit 0. VM `--once`(메타데이터 토큰) published 2, 구독에서 2건 받음. unittest 12 OK. plan No changes. 린트는 ruff 설치 실패(#123).
+- 남은 것: 단계 4 — 12-13 22:00 뒤 VM 로그 `pubsub_counts`의 published 합 = `data/raw/2026-12-13.jsonl` 줄 수, failed 0 확인. 그 전엔 passes false.
+
 ## 2026-12-13 — F019 Terraform으로 기존 자원 관리
 - 한 일: Terraform 1.x 설치(winget). 상태 버킷 `gs://transportacle-tfstate`(us-central1, 버전 관리, 공개 차단)를 gcloud로 만들고 `infra/`(versions·variables·main·imports.tf)에서 GCS 백엔드로 씀. VM `collector`와 버킷 `transportacle-raw-1`을 import 블록으로 가져옴. 인증은 `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`(ADC 없음).
 - 검증: `terraform init` GCS 백엔드 성공. import 적용 "2 imported, 0 added, 0 changed, 0 destroyed", 뒤 `plan -detailed-exitcode` "No changes" exit 0. VM RUNNING·e2-micro 그대로. 커밋 파일에 ssh 키·이메일·상태 파일 없음(grep 0건, .gitignore에 tfstate·tfvars·.terraform).
