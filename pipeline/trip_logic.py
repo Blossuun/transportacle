@@ -33,9 +33,21 @@ def _int(value):
         return None
 
 
+def target_of(record):
+    """응답 줄의 대상: 위치는 routeId, 도착은 stationId(문자열). 다노선 수집(F026)에서 줄을 나누는 키."""
+    params = record.get("params") or {}
+    value = params.get("routeId") or params.get("stationId")
+    return None if value is None else str(value)
+
+
+def is_route_location(record, route_id=ROUTE_ID):
+    """3103(또는 route_id) 노선의 위치 응답 줄인가. 다노선 원본에서 3103만 쓰는 곳은 이 함수로 거른다."""
+    return isinstance(record, dict) and record.get("api") == "location" and target_of(record) == str(route_id)
+
+
 def observations(record):
     """위치 API 원본 레코드 하나에서 차량별 관측을 뽑는다. 버스가 없어도 시간 진행용 tick을 하나 낸다."""
-    if record.get("api") != "location":
+    if not is_route_location(record):
         return []
     event_ms = to_ms(record["requested_at"])
     result = [{"veh_id": TICK, "event_ms": event_ms}]
@@ -60,30 +72,31 @@ def observations(record):
 
 
 def drop_duplicate_polls(lines):
-    """원본 줄에서 같은 api·같은 요청 분(requested_at 앞 16자)의 두 번째 이후 줄을 뺀다(파생 표 전용, 원본 파일은 그대로).
+    """원본 줄에서 같은 api·같은 대상(노선·정류장)·같은 요청 분(requested_at 앞 16자)의 두 번째 이후 줄을 뺀다(파생 표 전용, 원본 파일은 그대로).
 
     12-10 21:59 수집기 종료 직전 반복 호출(troubleshooting #73)처럼 본문이 달라도 분이 같으면 중복으로 본다.
     해석할 수 없는 줄은 그대로 남긴다(뒤 단계가 센다). 반환: (남긴 줄, {"중복 제거": api별 수, "간격 이상": api별 수}).
-    간격 이상은 남긴 줄에서 같은 api 연속 요청 간격이 MIN_POLL_GAP_MS 미만 또는 MAX_POLL_GAP_MS 초과인 수다.
+    간격 이상은 남긴 줄에서 같은 api·대상 연속 요청 간격이 MIN_POLL_GAP_MS 미만 또는 MAX_POLL_GAP_MS 초과인 수다.
     """
     kept, seen, dup, last, odd = [], set(), {}, {}, {}
     for line in lines:
         try:
             r = json.loads(line)
             api, at = r["api"], r["requested_at"]
-        except (ValueError, TypeError, KeyError):
+            target = target_of(r)
+        except (ValueError, TypeError, KeyError, AttributeError):
             kept.append(line)
             continue
-        key = (api, at[:16])
+        key = (api, target, at[:16])
         if key in seen:
             dup[api] = dup.get(api, 0) + 1
             continue
         seen.add(key)
         kept.append(line)
         ms = to_ms(at)
-        if api in last and not MIN_POLL_GAP_MS <= ms - last[api] <= MAX_POLL_GAP_MS:
+        if (api, target) in last and not MIN_POLL_GAP_MS <= ms - last[(api, target)] <= MAX_POLL_GAP_MS:
             odd[api] = odd.get(api, 0) + 1
-        last[api] = ms
+        last[(api, target)] = ms
     return kept, {"중복 제거": dup, "간격 이상": odd}
 
 

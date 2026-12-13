@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "pipeline"))
 import feature_rules as fr  # noqa: E402
 import recalibrate  # noqa: E402  재보정 조건 키(condition)와 최소 행 수(MIN_ROWS)
-from trip_logic import ROUTE_ID, is_front_start, is_new_trip  # noqa: E402  편 분할 규칙은 trip_logic 한 곳
+from trip_logic import ROUTE_ID, is_front_start, is_new_trip, is_route_location  # noqa: E402  편 분할 규칙은 trip_logic 한 곳
 
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
@@ -122,6 +122,9 @@ def responses(lines, t_from=None, t_to=None):
             continue
         if not isinstance(r, dict) or r.get("api") != "location":
             stats["위치 아님"] += 1
+            continue
+        if not is_route_location(r):  # 다노선 수집(F026): 다른 노선 위치 응답
+            stats["다른 노선 위치"] += 1
             continue
         if r.get("status") != 200 or not r.get("body"):
             stats["상태 200 아님 또는 본문 없음"] += 1

@@ -95,7 +95,7 @@ def _polls(lines):
             r = json.loads(line)
         except ValueError:
             continue
-        if isinstance(r, dict) and r.get("api") == "location" and r.get("status") == 200 and r.get("body") and r.get("requested_at"):
+        if tl.is_route_location(r) and r.get("status") == 200 and r.get("body") and r.get("requested_at"):
             out.append(tl.to_ms(r["requested_at"]))
     return sorted(out)
 

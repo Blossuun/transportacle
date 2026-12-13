@@ -9,16 +9,42 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KST = timezone(timedelta(hours=9))
 BASE_URL = "https://apis.data.go.kr/6410000/"
-TARGETS = [
-    ("location", "buslocationservice/v2/getBusLocationListv2", {"routeId": "216000107"}),
-    ("arrival", "busarrivalservice/v2/getBusArrivalListv2", {"stationId": "204000060"}),
+LOCATION_PATH = "buslocationservice/v2/getBusLocationListv2"
+ARRIVAL_PATH = "busarrivalservice/v2/getBusArrivalListv2"
+DEFAULT_TARGETS = [
+    ("location", LOCATION_PATH, {"routeId": "216000107"}),
+    ("arrival", ARRIVAL_PATH, {"stationId": "204000060"}),
 ]
+MAX_WORKERS = 8  # 다노선(F026) 동시 호출 수. 1분 안에 30여 건을 끝낸다
+
+
+def load_targets(path=None):
+    """대상 목록(F026, 결정 0027). 설정 파일이 없으면 3103 위치·제2테크노밸리 도착 두 건(기존과 같음).
+    파일 형식: {"location": ["routeId", ...], "arrival": ["stationId", ...]}. 3103·제2테크노밸리는 늘 포함."""
+    path = Path(path or os.environ.get("COLLECT_TARGETS") or Path(__file__).with_name("targets.json"))
+    if not path.exists():
+        return list(DEFAULT_TARGETS)
+    conf = json.loads(path.read_text(encoding="utf-8"))
+    routes = ["216000107"] + [str(r) for r in conf.get("location", []) if str(r) != "216000107"]
+    stations = ["204000060"] + [str(s) for s in conf.get("arrival", []) if str(s) != "204000060"]
+    return ([("location", LOCATION_PATH, {"routeId": r}) for r in dict.fromkeys(routes)]
+            + [("arrival", ARRIVAL_PATH, {"stationId": s}) for s in dict.fromkeys(stations)])
+
+
+TARGETS = load_targets()
+
+
+def target_of(record):
+    """응답의 대상 ID: 위치는 routeId, 도착은 stationId."""
+    params = record.get("params") or {}
+    return str(params.get("routeId") or params.get("stationId") or "")
 
 
 # 로그 공통 필드(결정 0026 보강 O1, docs/log-events.md): 어느 코드·어느 실행이 남긴 줄인지
@@ -221,7 +247,8 @@ def make_pubsub_publisher(log, topic):
     def publish(record):
         payload = json.dumps(record, ensure_ascii=False).encode("utf-8")
         message = {"data": base64.b64encode(payload).decode("ascii"),
-                   "attributes": {"api": record["api"], "requested_at": record["requested_at"]}}
+                   "attributes": {"api": record["api"], "target": target_of(record),
+                                  "requested_at": record["requested_at"]}}
         try:
             post([message])
             counts["published"] += 1
@@ -286,7 +313,7 @@ def make_kafka_publisher(log):
     def publish(record):
         producer.produce(
             f"bus.raw.{record['api']}",
-            key=TARGETS_BY_API[record["api"]],
+            key=target_of(record),
             value=json.dumps(record, ensure_ascii=False).encode("utf-8"),
             on_delivery=delivered,
         )
@@ -297,28 +324,32 @@ def make_kafka_publisher(log):
     return publish
 
 
-TARGETS_BY_API = {api: next(iter(params.values())) for api, _, params in TARGETS}
-
-
 def collect_once(key, out_dir, tag, publish=None, log=None):
-    """두 API를 한 번씩 부르고, 시간 초과·연결 오류·5xx만 남은 시간 안에서 다시 부른다(결정 0026 결정 2).
+    """대상마다 한 번씩(동시에) 부르고, 시간 초과·연결 오류·5xx만 남은 시간 안에서 다시 부른다(결정 0026 결정 2).
     4xx·결과 코드 오류는 다시 불러도 같으므로 재시도하지 않는다. 최종 응답만 requested_at 순으로 적는다."""
     out_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    records = [fetch(key, api, path, params, tag) for api, path, params in TARGETS]
+    targets = TARGETS
+
+    def call(indexes, timeout=None):
+        with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(indexes))) as pool:
+            return list(pool.map(lambda i: fetch(key, *targets[i], tag, timeout=timeout), indexes))
+
+    records = call(range(len(targets)))
     attempts = [1] * len(records)
     for delay in RETRY_DELAYS:
-        for i, (api, path, params) in enumerate(TARGETS):
-            if classify(records[i]) != "retry":
-                continue
-            if time.monotonic() - started + delay + RETRY_TIMEOUT > MINUTE_BUDGET:
-                continue
+        due = [i for i, r in enumerate(records) if classify(r) == "retry"]
+        if not due or time.monotonic() - started + delay + RETRY_TIMEOUT > MINUTE_BUDGET:
+            continue
+        for i in due:
             if log:
-                log.warning("retry", extra={"data": {"api": api, "requested_at": records[i]["requested_at"],
+                log.warning("retry", extra={"data": {"api": targets[i][0], "target": target_of(records[i]),
+                                                     "requested_at": records[i]["requested_at"],
                                                      "attempt": attempts[i] + 1,
                                                      "status": records[i]["status"], "error": records[i]["error"]}})
-            time.sleep(delay)
-            records[i] = fetch(key, api, path, params, tag, timeout=RETRY_TIMEOUT)
+        time.sleep(delay)
+        for i, r in zip(due, call(due, timeout=RETRY_TIMEOUT), strict=True):
+            records[i] = r
             attempts[i] += 1
     for record, n in zip(records, attempts):
         if n > 1:

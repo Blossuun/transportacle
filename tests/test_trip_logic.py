@@ -88,6 +88,30 @@ class StepTest(unittest.TestCase):
         self.assertEqual(events, [])
 
 
+class MultiRouteTest(unittest.TestCase):
+    """다노선 수집(F026): 다른 노선 줄이 섞여도 3103 줄은 남고, 3103 관측만 나온다."""
+
+    def line(self, api, target, at, route=216000107):
+        key = "routeId" if api == "location" else "stationId"
+        body = {"response": {"msgBody": {"busLocationList": {"routeId": route, "vehId": 1, "stationSeq": 31}}}}
+        return json.dumps({"api": api, "params": {key: str(target)}, "requested_at": at,
+                           "status": 200, "body": json.dumps(body)})
+
+    def test_duplicate_key_includes_target(self):
+        at = "2026-12-13T19:00:05+09:00"
+        lines = [self.line("location", 200000337, at, 200000337), self.line("location", 216000107, at),
+                 self.line("location", 216000107, at)]
+        kept, stats = T.drop_duplicate_polls(lines)
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(stats["중복 제거"], {"location": 1})
+
+    def test_other_route_location_gives_no_observation(self):
+        other = json.loads(self.line("location", 200000337, "2026-12-13T19:00:05+09:00", 200000337))
+        mine = json.loads(self.line("location", 216000107, "2026-12-13T19:00:05+09:00"))
+        self.assertEqual(T.observations(other), [])
+        self.assertEqual(len(T.observations(mine)), 2)
+
+
 class RealDataTest(unittest.TestCase):
     """data/raw에 수집 기록이 있으면 규칙이 기본 성질을 지키는지 본다."""
 
