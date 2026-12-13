@@ -230,7 +230,7 @@
     "description": "별도 서빙 VM을 Terraform으로 만들고, 그 VM에서 Bundle 적재와 조회 한 번의 최대 메모리를 재 사양을 정한다(판정선 M + O ≤ 0.9 × MemTotal, 수집기 없음)",
     "steps": [
       "서빙 VM을 Terraform으로 만들고 plan·apply 결과를 적는다",
-      "업로드 사본 sha256sum -c가 OK 34, exit 0인지 확인한다",
+      "F009 이후 서빙 입력으로 만든 새 업로드 사본(gs://transportacle-raw-1/tmp/f008)의 sha256sum -c가 모두 OK, exit 0인지 확인한다",
       "findings에 MemTotal·M(적재 1회, 조회 3회 최댓값)·O·판정선·판정이 수치로 적혔는지 확인한다",
       "측정 동안 수집기 VM collector의 재시작 0, 그날 위치 응답 360줄인지 확인한다"
     ],

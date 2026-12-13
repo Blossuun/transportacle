@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F008 서빙 VM 측정(통과는 22:00 뒤 360줄 확인)
+- `infra/serving.tf`: 서빙 VM e2-small·서비스 계정(버킷 읽기·로그·지표)·Cloud NAT·IAP SSH 방화벽·IAP API, `-target`으로 9개만 적용(다노선 알림은 보류).
+- 새 사본 26개 OK·exit 0, M 596.0 MiB, O 444.1, M+O 1,040.1 ≤ 1,774.0 → e2-small 유지. F008 2단계 문구를 새 사본 기준으로 수정(사용자 승인).
+- 옛 사본(`~/serve`, `tmp/s3a1`) 삭제. 남은 것: 22:00 뒤 그날 위치 360줄 확인.
+
 ## 2026-12-13 — 결정 0028 배치 오케스트레이션 Dagster
 - 사용자 "이런 구조면 오케스트레이션 툴 필요한거 아냐?" → 비교(A Scheduler+Job, B Workflows, C Dagster, D Airflow) → "C Dagster".
 - 수집기는 systemd 유지. 배치는 배치 VM의 Dagster 날짜 파티션 자산. 결정 0024 결정 5 대체(0024 상태 "일부 대체됨").
