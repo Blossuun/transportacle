@@ -27,11 +27,10 @@ description: 모델·보정·특징·기간 같은 선택지를 데이터로 비
 - 기준선과 같은 값이 다시 나오는지로 실험 코드를 먼저 확인한다(예: k3 0.06695 재현).
 - 지나치게 좋은 결과는 정답 누출부터 의심한다(예측 시점 이후 정보, 같은 날 섞임).
 - 차이가 잡음 수준이면 "차이 없음"으로 적고 싸고 설명 쉬운 쪽을 고른다.
-- `TASKS.md`에 `result-verifier`가 적힌 작업은 결론 확정 전에 그 에이전트로 핵심 수치를 다시 계산한다.
 
 ## 4. 기록 (같은 턴에)
 
 - `docs/findings.md`: 표 하나 + 확인·추정·미확인.
-- `TASKS.md` 상태, 고른 것이 되돌리기 어려우면 `docs/decisions/NNNN-*.md`(버린 대안 포함).
+- 기능 작업이면 `progress.md`·`feature_list.json`의 passes, 고른 것이 되돌리기 어려우면 `docs/decisions/NNNN-*.md`(버린 대안 포함).
 - `uv run tools/run_times.py`로 `docs/run-times.md`의 자동 표를 갱신한다.
 - 사용자가 설계를 지적해 바꾸면 `docs/user-corrections.md`에 한 줄.

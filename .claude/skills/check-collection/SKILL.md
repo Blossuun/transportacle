@@ -24,6 +24,6 @@ python .claude/skills/check-collection/scripts/check.py
 
 1. 표 하나: 기간, 기대 수, 실제 수, 빠진 구간, 오류
 2. 한 줄 결론: 분석에 써도 되는가, 제외할 구간은 어디인가
-3. `TASKS.md`의 해당 작업 상태 수정
+3. 기능 작업 중이면 `progress.md`에 결과 한 줄
 
 원본은 고치지 않고, 재수집은 사용자 확인 후 한다.
