@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F030 Ops Agent 로그 수집(통과는 22:00 뒤)
+- 한 일: `infra/logging.tf`(수집기 SA logWriter·metricWriter, 보관 버킷 `transportacle-logs`, 싱크 `vm-logs-to-gcs`) apply. VM에 Ops Agent 2.74.0 설치, 설정 `infra/vm/ops-agent-config.yaml`(수집기 JSON 파일 + journald).
+- 검증: 메모리 판정선 안(사용 536.5/868.1 MiB, Agent 약 210 MiB, findings). Cloud Logging `collector_json`에 시험 줄 45초 안 검색, 심각도 파싱됨. plan No changes.
+- 남은 것: 22:05 대조에서 그날 위치 360줄·수집기 재시작 0·OOM 0·GCS 보관 파일 생성 확인 → passes.
+
 ## 2026-12-13 — 결정 0026 로그·실패 처리·알림, F030~F033 추가(사용자 승인 L1+N1)
 - 운영 점검: GCP 알림 정책·채널 0, VM 로그 Cloud Logging 미수집, 수집기 재시도 없음·결과 코드 오류 미감지·발행 실패 시 버림. 12-11 원본 200 아님 6건을 아무도 몰랐다.
 - 추가: F030 Ops Agent 로그 수집·GCS 보관, F031 실패 처리 규칙, F032 알림(모바일 앱 푸시+이메일)·예산, F033 일일 AI 요약. 순서: F022 → F030 → F031 → F032 → F013 … F010 → F033.

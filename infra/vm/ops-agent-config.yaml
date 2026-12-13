@@ -1,0 +1,27 @@
+# /etc/google-cloud-ops-agent/config.yaml (결정 0026 결정 1, F030)
+# 수집기 JSON 로그 파일과 systemd 저널을 Cloud Logging에 보낸다. 기본 syslog·호스트 지표는 그대로 둔다.
+logging:
+  receivers:
+    collector_json:
+      type: files
+      include_paths:
+        - /home/VM_USER/transportacle/logs/collect/*.jsonl
+    journald:
+      type: systemd_journald
+  processors:
+    parse_collector:
+      type: parse_json
+      time_key: at
+      time_format: "%Y-%m-%dT%H:%M:%S.%L%z"
+    collector_severity:
+      type: modify_fields
+      fields:
+        severity:
+          move_from: jsonPayload.level
+  service:
+    pipelines:
+      collector:
+        receivers: [collector_json]
+        processors: [parse_collector, collector_severity]
+      journal:
+        receivers: [journald]
