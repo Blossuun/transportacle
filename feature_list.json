@@ -55,7 +55,7 @@
       "변경 전후 prediction_m2 편 키 집합 불일치 0인지 확인한다",
       "unittest가 모두 OK인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F006",

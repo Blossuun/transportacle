@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "pipeline"))
 import feature_rules as fr  # noqa: E402
 import recalibrate  # noqa: E402  재보정 조건 키(condition)와 최소 행 수(MIN_ROWS)
-from trip_logic import NEW_TRIP_DROP, ROUTE_ID  # noqa: E402  편 분할 규칙(같은 상수)
+from trip_logic import ROUTE_ID, is_new_trip  # noqa: E402  편 분할 규칙은 trip_logic 한 곳
 
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
@@ -206,7 +206,7 @@ class Replay:
                 continue
             sid, remain = _int(bus.get("stationId")), _int(bus.get("remainSeatCnt"))
             trip = self.cur.get(veh)
-            if trip is None or seq <= trip.seq - NEW_TRIP_DROP:
+            if trip is None or is_new_trip(trip.seq, seq):
                 if trip is not None:
                     self._finish(trip)
                 trip = Trip(veh, 1 if trip is None else trip.no + 1, seq)

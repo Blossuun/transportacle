@@ -57,6 +57,11 @@ def observations(record):
     return result
 
 
+def is_new_trip(prev_seq, seq):
+    """같은 차량의 정류장 순번이 NEW_TRIP_DROP 이상 줄면 새 편이다. 편 분할 규칙은 이 함수 하나다."""
+    return seq <= prev_seq - NEW_TRIP_DROP
+
+
 def _event(kind, veh_id, event_ms, trip_no, seq, **extra):
     return {
         "event_id": f"{veh_id}:{kind}:{event_ms}:{seq}",
@@ -86,7 +91,7 @@ def step(state, obs):
         if state.get("lost"):
             events.append(_event("reappeared", veh, now, state["trip_no"], seq,
                                  gap_ms=gap, previous_seq=state["seq"]))
-        if seq <= state["seq"] - NEW_TRIP_DROP:
+        if is_new_trip(state["seq"], seq):
             events.append(_event("trip_end", veh, state["ms"], state["trip_no"], state["seq"]))
             state["trip_no"] += 1
             events.append(_event("trip_start", veh, now, state["trip_no"], seq, station_id=obs["station_id"],
