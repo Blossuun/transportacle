@@ -169,7 +169,7 @@
       "PC에서 Bundle 적재만의 최대 메모리를 변경 전후로 재 findings에 적는다",
       "m2 폴더와 silver 파일의 SHA-256이 변경 전후 같은지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F010",

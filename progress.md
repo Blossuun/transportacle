@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F021 구독 생성(대조 대기), F009 서빙 입력 경량화
+- F021: `infra/storage_archive.tf`(Pub/Sub 서비스 에이전트 objectCreator·legacyBucketReader, 구독 `bus-raw-archive` → `gs://transportacle-raw-1/pubsub/bus-raw/YYYY-MM-DD/`(UTC), 300초·10MB 단위) apply "3 added", 상태 ACTIVE. 오늘 16:00 수집분이 병행 첫날. 22:00 뒤 줄 수 대조 전엔 passes false. rsync 타이머는 그대로.
+- F009: `models/build_stop_map.py`로 `gold/serving/stop_map.json` 생성, `Bundle`은 그것과 te 목표 정류장 행만 읽음. 적재 최대 3,100→약 490 MB, 25→0.8초. 12-10·12-11 prediction_m2 전후 최대 차 0.0, m2·silver 해시 21개 같음, unittest 12 OK. findings 12-13 절.
+- 다음: 22:00 뒤 F020·F021 대조. 그 뒤 F022.
+
 ## 2026-12-13 — 프로젝트 정리 (사용자 승인 A1·A2·B)
 - 삭제(Git 밖): `data/lake/work/features.duckdb.tmp` 80G(12-07 중단된 DuckDB 임시), `features.duckdb`+`.wal` 24G, `baseline.duckdb` 14G, 빈 폴더 2개, `.tmp/`, `catboost_info/`. data 147G → 30G. 두 DuckDB는 `features.py`·`baseline.py`가 `CREATE OR REPLACE`로 다시 만든다.
 - 이동: `TASKS.md`·`HANDOFF.md` → `docs/archive/`. 에이전트 구조 결정 7개(0009·0010·0012·0014·0015·0016·0019)·설계 7개(0001·0003~0006·0010·0013-agent)·`claude-code-ops.md`·`skill-candidates.md`·`dist/claude-general` → `docs/archive/agent/`. 지난 기록(troubleshooting·findings·progress·옛 설계) 안의 옛 경로는 고치지 않았다.

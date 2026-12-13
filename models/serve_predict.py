@@ -32,6 +32,7 @@ from trip_logic import ROUTE_ID, is_front_start, is_new_trip  # noqa: E402  편 
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
 OUT = ROOT / "data/lake/gold/model_compare"
+STOP_MAP = ROOT / "data/lake/gold/serving/stop_map.json"  # models/build_stop_map.py가 만든다
 FIRST_STOP_IDS = (216000053, 216000670, 216000156, 216000349, 216000386, 217000140, 217000763, 204000199)  # 학습 편 시작 정류장 전체(설계 0002 선택 9, 결정 0013)
 TARGET = fr.TARGET_STOP_INDEX
 TARGET_ID = fr.TARGET_STOP_ID
@@ -53,7 +54,9 @@ class Bundle:
         self.te = {}
         for name, keys in fr.TE_KEYS.items():
             cols = [k.strip() for k in keys.split(",")]
-            df = pd.read_parquet(MODEL_DIR / f"{name}.parquet")
+            # 서빙이 조회하는 te 키는 모두 목표 정류장 키라 그 행만 읽는다(설계 0012 S-3a-2, F009)
+            filters = [("stop_id", "==", TARGET_ID)] + ([("route_id", "==", ROUTE)] if "route_id" in cols else [])
+            df = pd.read_parquet(MODEL_DIR / f"{name}.parquet", filters=filters)
             self.te[name] = {tuple(k): (int(n), float(p)) for *k, n, p in
                              zip(*[df[c] for c in cols], df["n"], df["pos"])}
         cap = pd.read_parquet(MODEL_DIR / "cap.parquet")
@@ -70,8 +73,9 @@ class Bundle:
         cal["date"] = pd.to_datetime(cal["date"]).dt.date
         self.cal = {r["date"]: r for r in cal.to_dict("records")}
         self.weather = {tm: (rn, ta, snow) for tm, rn, ta, snow in fr.load_weather()}
-        con = duckdb.connect()
-        self.stop_map = {sid: idx for (rid, sid), idx in fr.stop_index_of(con).items() if rid == ROUTE}
+        if not STOP_MAP.exists():
+            raise FileNotFoundError(f"{STOP_MAP} 없음. uv run models/build_stop_map.py 로 만든다")
+        self.stop_map = {int(sid): idx for sid, idx in json.loads(STOP_MAP.read_text(encoding="utf-8"))["stops"].items()}
         seed = pd.read_parquet(MODEL_DIR / "recalib_seed.parquet")
         self.seed = seed
         self._iso = {}
