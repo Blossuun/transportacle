@@ -11,6 +11,7 @@ LOST_AFTER_MS = 5 * 60 * 1000
 MAX_POLL_GAP_MS = 2 * 60 * 1000  # 수집 간격 60초. 이보다 길면 수집 공백
 WATERMARK_DELAY_MS = 30 * 1000
 NEW_TRIP_DROP = 2
+FRONT_MAX_SEQ = 9  # 노선 앞부분: 회차점 외 편 시작 정류장 7곳의 stationSeq 1~9(findings 12-13 F006)
 TICK = "__tick__"
 
 
@@ -60,6 +61,11 @@ def observations(record):
 def is_new_trip(prev_seq, seq):
     """같은 차량의 정류장 순번이 NEW_TRIP_DROP 이상 줄면 새 편이다. 편 분할 규칙은 이 함수 하나다."""
     return seq <= prev_seq - NEW_TRIP_DROP
+
+
+def is_front_start(first_seq):
+    """편의 처음 관측 순번이 노선 앞부분이면 편 시작을 인정한다. 회차점(30)부터 보인 편은 시작 미확인이다."""
+    return first_seq <= FRONT_MAX_SEQ
 
 
 def _event(kind, veh_id, event_ms, trip_no, seq, **extra):

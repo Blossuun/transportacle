@@ -68,7 +68,7 @@
       "그 밖의 편 시작 수가 변경 전과 같은지 확인한다",
       "unittest가 모두 OK인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F007",

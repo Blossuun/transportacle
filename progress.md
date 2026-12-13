@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F006 회차점 편 시작 제외
+- 한 일: `trip_logic.FRONT_MAX_SEQ = 9`, `is_front_start(first_seq)` 추가. `serve_predict.Trip.first_seq`를 두고 처음 관측 순번이 9 이하일 때만 편 시작을 잡는다. 근거는 `docs/findings.md` 12-13 절.
+- 검증: 12-10·12-11 회차점 시작 편 2→0(216001150:1, 216001149:1 = #81 사례). 그 밖의 편 시작 16편 시각 전후 동일, 편 키 불일치 0. prediction_m2 확률 행 175→168, 150→137. unittest 12 OK.
+- 다음 세션이 알아야 할 것: 다음 기능은 F007. gold/prediction_m2 12-10·12-11은 이 규칙으로 다시 만들었다(`--no-weather`, 12-11 날씨 결측은 전과 같음).
+
 ## 2026-12-13 — F005 편 분할 규칙 한 곳으로
 - 한 일: `pipeline/trip_logic.py`에 `is_new_trip(prev_seq, seq)`를 두고 `step`과 `models/serve_predict.py`의 `Replay.feed`가 이것을 쓴다. serve_predict는 `NEW_TRIP_DROP`을 더 가져오지 않는다.
 - 검증: `NEW_TRIP_DROP` 정의는 trip_logic 13행 한 곳. 12-10·12-11 원본 관측별 편 번호 serve 대 trip_logic 1,701·1,548건 불일치 0(편 10·11). `predict_daily.py --no-pull --no-weather --redo`로 다시 만든 prediction_m2 편 키 21개 전후 불일치 0, 행 수·p_cal 합도 같음. unittest 12 OK.

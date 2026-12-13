@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "pipeline"))
 import feature_rules as fr  # noqa: E402
 import recalibrate  # noqa: E402  재보정 조건 키(condition)와 최소 행 수(MIN_ROWS)
-from trip_logic import ROUTE_ID, is_new_trip  # noqa: E402  편 분할 규칙은 trip_logic 한 곳
+from trip_logic import ROUTE_ID, is_front_start, is_new_trip  # noqa: E402  편 분할 규칙은 trip_logic 한 곳
 
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
@@ -152,6 +152,7 @@ class Trip:
     veh: int
     no: int
     seq: int
+    first_seq: int | None = None  # 편을 처음 관측한 stationSeq(편 시작 인정 판단용)
     start: datetime | None = None
     obs: dict = field(default_factory=dict)   # 정류장 index -> 관측한 stationSeq
     seat: dict = field(default_factory=dict)  # 정류장 index -> 머문 동안 마지막 remainSeatCnt
@@ -209,7 +210,7 @@ class Replay:
             if trip is None or is_new_trip(trip.seq, seq):
                 if trip is not None:
                     self._finish(trip)
-                trip = Trip(veh, 1 if trip is None else trip.no + 1, seq)
+                trip = Trip(veh, 1 if trip is None else trip.no + 1, seq, first_seq=seq)
                 self.cur[veh] = trip
             elif seq > trip.seq:
                 trip.seq = seq
@@ -220,7 +221,7 @@ class Replay:
                     trip.seat[idx] = remain
                 trip.target_seen |= idx == TARGET
                 trip.passed |= idx >= TARGET
-            if trip.start is None and sid in FIRST_STOP_IDS:
+            if trip.start is None and sid in FIRST_STOP_IDS and is_front_start(trip.first_seq):
                 trip.start = t
             touched[veh] = (trip, idx, seq)
         if self.every:
