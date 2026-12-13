@@ -147,6 +147,45 @@
     "passes": false
   },
   {
+    "id": "F030",
+    "category": "ops",
+    "tasks_ref": "결정 0026 결정 1",
+    "description": "VM에 Ops Agent를 설치해 수집기 로그 파일과 systemd 로그를 Cloud Logging에 보내고, 로그 싱크로 GCS에 장기 보관한다",
+    "steps": [
+      "설치 전후 VM C·O·MemAvailable을 재고 Ops Agent RSS와 판정선(0.9 × MemTotal) 안인지 findings에 적는다",
+      "수집기 로그 한 줄과 systemd 재시작 기록이 Cloud Logging에서 1분 안에 검색되는지 확인한다",
+      "로그 싱크와 보관 버킷을 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "다음 수집일 그날 위치 응답 360줄, 수집기 재시작 0인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F031",
+    "category": "ops",
+    "tasks_ref": "결정 0026 결정 2",
+    "description": "실패 처리 규칙을 구현한다: 수집 같은 분 안 재시도, 결과 코드 오류 감지, Pub/Sub 발행 보류 파일과 재발행, 보관 구독 실패 메시지 전용 토픽",
+    "steps": [
+      "가짜 서버로 5xx·시간 초과 때 재시도 2회 뒤 공백 기록, 4xx·결과 코드 오류 때 재시도 없이 ERROR 로그가 남는지 시험으로 확인한다",
+      "발행 엔드포인트를 막고 --once 2회 뒤 풀면 보류분이 재발행되고 보류 파일이 비는지 확인한다",
+      "보관 구독의 실패 메시지 전용 토픽 설정을 Terraform plan·apply로 적는다",
+      "unittest가 모두 OK인지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F032",
+    "category": "ops",
+    "tasks_ref": "결정 0026 결정 3·4",
+    "description": "Cloud Monitoring 알림(모바일 앱 푸시 + 이메일)과 예산 알림을 Terraform으로 만들고, P1·P2 조건(수집 중단, 결과 코드 오류, 재시작, 발행 보류, 보관 지연, VM 꺼짐)을 건다",
+    "steps": [
+      "알림 채널 2개와 정책들을 Terraform으로 만들고 plan·apply 결과를 적는다(이메일은 tfvars만)",
+      "수집 창 밖에서 조건을 일부러 일으켜(예: 테스트 로그 한 줄) 폰 푸시·이메일이 몇 분 뒤 오는지, 해결 알림이 오는지 적는다",
+      "예산 알림 금액·수신처를 콘솔과 plan으로 확인해 적는다",
+      "정책마다 대응 절차(docs/runbook.md) 링크가 붙었는지 확인한다"
+    ],
+    "passes": false
+  },
+  {
     "id": "F013",
     "category": "core",
     "tasks_ref": "S-16",
@@ -232,6 +271,19 @@
       "사람이 실행하지 않은 5일 연속으로 날짜마다 prediction_m2·live_label 산출물이 생겼는지 확인한다",
       "날짜별 원본 응답 수와 예측 기록 응답 수가 같은지 확인한다",
       "실패한 날 Job 실행 기록에서 원인을 찾을 수 있는지 확인한다"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F033",
+    "category": "ops",
+    "tasks_ref": "결정 0026 결정 5",
+    "description": "매일 아침(또는 저녁) 지난 24시간 로그·지표·알림·예측·정답·기능 진행을 모아 Claude API로 요약해 알림 경로로 보낸다",
+    "steps": [
+      "Job·스케줄러를 Terraform으로 만들고 plan·apply 결과를 적는다",
+      "요약의 숫자가 코드 집계값과 모두 같은지 3일 확인한다",
+      "Job 실패 시 P2 알림이 오는지 확인한다",
+      "하루 요약 비용(토큰)을 적는다"
     ],
     "passes": false
   },
