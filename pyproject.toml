@@ -25,6 +25,10 @@ model = [
     "venn-abers>=1.5.4",
     "xgboost>=3.4.1",
 ]
+orchestration = [
+    "dagster>=1.13.33",
+    "dagster-webserver>=1.13.33",
+]
 
 [tool.ruff]
 # 12-06 점검: 린트 없음 → ruff. 실행: uvx ruff check . (포맷은 아직 강제하지 않는다: 기존 코드 전체가 바뀜)

@@ -2,6 +2,11 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F010 Dagster 자산(PC 확인, 통과는 VM 배포·5일 무인 뒤)
+- `orchestration/definitions.py`, `pyproject.toml` 의존 그룹 orchestration(dagster, dagster-webserver). DAGSTER_HOME은 `data/dagster`(Git 제외).
+- 12-10 Dagster 결과가 CLI와 완전히 같음, 검사 통과, 실패 단계만 재실행 확인. 12-11 예측 차이는 날씨 채움 때문(findings).
+- 막힘: 배치 VM에서 산출물(gold)과 입력(m2·silver 약 3GB)을 어디에 둘지 결정 필요.
+
 ## 2026-12-13 — F023 통과: 서빙 VM 구독 소비·재시작 복구
 - 구독 `bus-raw-serving`+구독 권한(Terraform `-target` 적용), `models/serve_live.py`(스풀 → 버킷 보관 → 구독 10분 seek, (api, 대상, 분) 중복 제거, 매 분 lookup), `infra/vm/serving.service`, 시험 `tests/test_serve_live.py`(전체 25 OK).
 - 검증: 스냅샷 8개 편 번호 불일치 0·확률 차 0, 재시작 복구 약 34초, 30분 되감기 중복 주입에도 편 수 같음. 수치는 findings.
