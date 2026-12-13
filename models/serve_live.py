@@ -34,6 +34,7 @@ STORAGE = os.environ.get("STORAGE_ENDPOINT", "https://storage.googleapis.com")
 TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 SEEK_BACK = timedelta(minutes=10)
 OUT = Path(os.environ.get("SERVING_OUT", ROOT / "data" / "serving"))
+PAGE = Path(__file__).with_name("serving_page.html")  # 폰 화면(F016)
 
 log = logging.getLogger("serve-live")
 
@@ -161,7 +162,8 @@ def drain(day, gcp, rollover):
 
 
 class Api:
-    """조회 HTTP API(F015). GET /state: 최신 lookup 결과 JSON, GET /health. 기본은 VM 안(127.0.0.1)에서만 열린다."""
+    """조회 HTTP API(F015). GET /: 폰 화면(F016), /state: 최신 lookup 결과 JSON, /health.
+    VM 안(127.0.0.1)에서만 열고, 폰은 Tailscale 사설망(tailscale serve)으로만 들어온다(결정 0029)."""
 
     def __init__(self, host, port):
         self.body = b'{"as_of": null}'
@@ -169,14 +171,19 @@ class Api:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path.split("?")[0] == "/state":
+                path = self.path.split("?")[0]
+                ctype = "application/json; charset=utf-8"
+                if path == "/state":
                     body, code = api.body, 200
+                elif path == "/":
+                    body, code, ctype = PAGE.read_bytes(), 200, "text/html; charset=utf-8"
                 elif self.path == "/health":
                     body, code = b'{"ok": true}', 200
                 else:
                     body, code = b'{"error": "not found"}', 404
                 self.send_response(code)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

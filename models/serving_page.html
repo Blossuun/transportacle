@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3103 화랑공원남편</title>
+<style>
+  :root { color-scheme: light dark; --fg: #111; --sub: #666; --bg: #fff; --line: #ddd; --ok: #0a7d32; --mid: #b26a00; --low: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #eee; --sub: #9a9a9a; --bg: #111; --line: #333; --ok: #4cc46f; --mid: #f0a43a; --low: #ff6b62; } }
+  body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--sub); font-size: 13px; }
+  .err { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--low); color: var(--low); border-radius: 8px; }
+  .next { margin: 16px 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+  .next .time { font-size: 40px; font-weight: 700; letter-spacing: -1px; }
+  .next .prob { font-size: 28px; font-weight: 700; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); }
+  .row .t { font-size: 20px; font-weight: 600; }
+  .row .p { font-size: 18px; font-weight: 600; }
+  .muted { color: var(--sub); }
+  .hi { color: var(--ok); } .md { color: var(--mid); } .lo { color: var(--low); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>3103 → 안산 · 화랑공원남편</h1>
+  <div class="sub" id="asof">불러오는 중…</div>
+  <div class="err" id="error" role="alert" hidden></div>
+  <section class="next" id="next" hidden>
+    <div class="sub">다음 편</div>
+    <div class="time" id="next-time">--:--</div>
+    <div>탈 확률 <span class="prob" id="next-prob">--%</span></div>
+    <div class="sub" id="next-min"></div>
+  </section>
+  <div class="muted" id="empty" hidden>예측할 편이 없습니다.</div>
+  <section id="rest"></section>
+  <p class="sub">도착 시각은 평소 소요 시간 기준 추정입니다.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let lastOk = null;
+const hhmm = (iso) => iso ? iso.slice(11, 16) : "--:--";
+const pct = (p) => Math.floor(p * 100) + "%";  // 내림: 99.8%를 100%로 보이지 않게
+const tone = (p) => p >= 0.8 ? "hi" : p >= 0.5 ? "md" : "lo";
+
+function render(s) {
+  const asOf = s.as_of ? s.as_of.slice(11, 19) : null;
+  const lag = s.as_of ? Math.round((Date.now() - Date.parse(s.as_of)) / 1000) : null;
+  const ago = lag == null ? "" : lag < 90 ? `${lag}초 전` : `${Math.round(lag / 60)}분 전`;
+  $("asof").textContent = asOf ? `기준 ${asOf} (${ago} 위치)` : "표시할 위치 응답 없음";
+  const pred = (s.trips || []).filter((x) => x.status === "예측" && x.p_board != null);
+  $("next").hidden = pred.length === 0;
+  $("empty").hidden = pred.length !== 0;
+  const rest = $("rest");
+  rest.replaceChildren();
+  if (pred.length) {
+    const n = pred[0];
+    $("next-time").textContent = hhmm(n.arrive_at);
+    $("next-prob").textContent = pct(n.p_board);
+    $("next-prob").className = "prob " + tone(n.p_board);
+    $("next-min").textContent = n.eta_min != null ? `약 ${Math.round(n.eta_min)}분 뒤` : "";
+    for (const x of pred.slice(1)) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const t = document.createElement("span"); t.className = "t"; t.textContent = hhmm(x.arrive_at);
+      const p = document.createElement("span"); p.className = "p " + tone(x.p_board); p.textContent = pct(x.p_board);
+      row.append(t, p);
+      rest.append(row);
+    }
+  }
+}
+
+async function tick() {
+  try {
+    const r = await fetch("state", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    render(await r.json());
+    lastOk = new Date();
+    $("error").hidden = true;
+  } catch (e) {
+    $("error").hidden = false;
+    $("error").textContent = "서버 응답 없음" + (lastOk ? ` · 마지막 성공 ${lastOk.toTimeString().slice(0, 8)}` : "") + " · 아래 값은 오래됐을 수 있습니다";
+  }
+}
+tick();
+setInterval(tick, 15000);
+</script>
+</body>
+</html>

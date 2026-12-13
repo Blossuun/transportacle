@@ -88,6 +88,9 @@ class ServeLiveTest(unittest.TestCase):
         port = api.server.server_port
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/state") as r:
             self.assertEqual(json.loads(r.read()), {"as_of": "x"})
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as r:
+            self.assertIn("text/html", r.headers["Content-Type"])
+            self.assertIn("탈 확률", r.read().decode("utf-8"))
         api.server.shutdown()
         api.server.server_close()
 
