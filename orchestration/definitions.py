@@ -22,7 +22,8 @@ GOLD = ROOT / "data/lake/gold"
 SOURCE = os.environ.get("BATCH_SOURCE", "rsync")  # F021·F022 통과 뒤 pubsub로 바꾼다
 GOLD_BUCKET = os.environ.get("GOLD_BUCKET")  # 배치 VM: gs://transportacle-raw-1/lake/gold (A안: VM 디스크 + 버킷 동기화). PC는 비움
 
-daily = dg.DailyPartitionsDefinition(start_date="2026-12-10", timezone="Asia/Seoul")
+# end_offset=1: 오늘 파티션도 연다. 수집이 22:00에 끝나므로 22:30 일정이 전날이 아닌 오늘 파티션을 돌린다
+daily = dg.DailyPartitionsDefinition(start_date="2026-12-10", timezone="Asia/Seoul", end_offset=1)
 
 
 def _cli(context, script, *args):

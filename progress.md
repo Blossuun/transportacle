@@ -2,6 +2,10 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-13 — F010 배치 VM 배포(통과는 5일 무인 뒤)
+- 저장 A안(사용자 "A VM 디스크+버킷 동기화"): `infra/batch.tf`, `gold_sync` 자산, Dagster 데몬·웹 서버 단위, 일정 22:30 오늘 파티션(end_offset=1).
+- VM 12-10 실행 결과 PC와 같음, 메모리 최대 826 MiB → e2-medium 유지. 첫 자동 실행: 오늘 22:30(12-13).
+
 ## 2026-12-13 — F010 Dagster 자산(PC 확인, 통과는 VM 배포·5일 무인 뒤)
 - `orchestration/definitions.py`, `pyproject.toml` 의존 그룹 orchestration(dagster, dagster-webserver). DAGSTER_HOME은 `data/dagster`(Git 제외).
 - 12-10 Dagster 결과가 CLI와 완전히 같음, 검사 통과, 실패 단계만 재실행 확인. 12-11 예측 차이는 날씨 채움 때문(findings).

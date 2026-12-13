@@ -60,3 +60,9 @@
 1. `sudo systemctl status serving`, `sudo journalctl -u serving -n 30 -o cat`(`restored`·`state` 줄)
 2. 최신 상태 `/srv/transportacle/data/serving/state.json`, 매 분 기록 `data/serving/snapshots/날짜.jsonl`
 3. 재시작하면 스풀 → 버킷 보관 → 구독 10분 되감기 순으로 복구한다. 그대로 `sudo systemctl restart serving`.
+
+## 배치(Dagster) 확인
+배치 VM `batch`(F010): `gcloud compute ssh batch --zone us-central1-a --tunnel-through-iap -- -L 3000:127.0.0.1:3000` 뒤 브라우저 http://127.0.0.1:3000.
+1. Runs에서 실패한 실행 → 실패 단계 로그. 고친 뒤 "Re-execute from failure".
+2. 날짜 다시 처리: 자산 화면에서 파티션 골라 Materialize(재처리).
+3. 서비스: `sudo systemctl status dagster-daemon dagster-webserver`. 산출물은 `/srv/batch/data/lake/gold`, 버킷 `lake/gold/`.
