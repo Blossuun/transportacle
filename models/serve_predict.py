@@ -33,7 +33,6 @@ MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
 OUT = ROOT / "data/lake/gold/model_compare"
 STOP_MAP = ROOT / "data/lake/gold/serving/stop_map.json"  # models/build_stop_map.py가 만든다
-FIRST_STOP_IDS = (216000053, 216000670, 216000156, 216000349, 216000386, 217000140, 217000763, 204000199)  # 학습 편 시작 정류장 전체(설계 0002 선택 9, 결정 0013)
 TARGET = fr.TARGET_STOP_INDEX
 TARGET_ID = fr.TARGET_STOP_ID
 MIN_ETA, MAX_ETA = 5, 45
@@ -195,9 +194,20 @@ def eta_lookup(b, idx, t):
     return "없음", cell_n, None
 
 
+def start_rule(route=ROUTE_ID):
+    """노선의 편 시작 정류장과 front_max_seq(stop_map.json, build_stop_map이 학습 첫 방문 정류장으로 만든다. F027a)."""
+    if not STOP_MAP.exists():
+        raise FileNotFoundError(f"{STOP_MAP} 없음. uv run models/build_stop_map.py 로 만든다")
+    r = json.loads(STOP_MAP.read_text(encoding="utf-8")).get("routes", {}).get(str(route))
+    if r is None:
+        raise ValueError(f"{STOP_MAP}에 노선 {route} 시작 규칙 없음. build_stop_map을 다시 돌린다")
+    return frozenset(r["start_stops"]), r["front_max_seq"]
+
+
 class Replay:
     def __init__(self, bundle, every=False):
         self.b = bundle
+        self.start_stops, self.front_max_seq = start_rule()
         self.every = every  # True면 응답마다 닿은 편 전부를 판정한다(record). 기본값은 편당 첫 예측 1회(serve)
         self.cur = {}
         self.trips = []
@@ -228,7 +238,7 @@ class Replay:
                     trip.seat[idx] = remain
                 trip.target_seen |= idx == TARGET
                 trip.passed |= idx >= TARGET
-            if trip.start is None and sid in FIRST_STOP_IDS and is_front_start(trip.first_seq):
+            if trip.start is None and sid in self.start_stops and is_front_start(trip.first_seq, self.front_max_seq):
                 trip.start = t
             touched[veh] = (trip, idx, seq)
         if self.every:

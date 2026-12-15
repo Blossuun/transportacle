@@ -2,6 +2,16 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-15 — F027 분할(사용자 승인), F027a 통과
+- F027 → F027a(규칙·정류장표)·b(정답)·c(ETA·예측)·d(배치). 
+- F027a: `models/build_stop_map.py`가 22노선 정류장 순번표·시작 정류장·front_max_seq를 stop_map.json routes에 씀(5.6초, 한 편 두 번 지나는 정류장은 dup_stops로 뺌: 200000108 1개). `trip_logic.is_front_start(first_seq, front_max_seq)`, `serve_predict.start_rule()`로 Replay가 노선별 규칙 사용(FIRST_STOP_IDS 상수 삭제). 3103 순번표 43개 전후 같음. 3103 전후: 12-10·11 각 1편(216001126:1, 16:00 전 출발) 시작 미확인으로 바뀜, 확률 행 −33·−27(findings). 시험 35 OK, ruff는 #123 재발(UV_CACHE_DIR 우회, 기존 B905 5건만).
+- 배포 안 함: 서빙·배치 VM은 옛 코드·옛 stop_map 그대로. 새 코드는 새 stop_map(routes)이 있어야 하므로 함께 올려야 한다(사용자 확인 필요). 다음: F027b.
+
+## 2026-12-15 — F027 1단계: 다노선 편 시작 기준(B안)
+- 사용자: 탐색은 이번만 원본 로컬, 다음부터 BigQuery 외부 테이블. 편 시작은 "정확도 우선" → B(학습 시작 정류장 + 실시간 순번). 결과 findings "다노선 편 시작 기준". 노선별 front_max_seq 2~9, 시작 인정 83~100%(234001577 57%).
+- 확인: 모델 산출물 te_*·cap·recalib_seed는 전 노선(403), eta.parquet은 3103만(route_id 없음) → 다노선 예측에 노선별 ETA 표 필요. 핵심 정류장은 silver에 있음.
+- 다음: F027 분할안·바꿀 파일 목록 승인.
+
 ## 2026-12-15 — F011 2단계(서빙·배치 반영) 구현, 배포 전
 - `feature_rules.parse_kma·live_weather·weather_as_of`(그 시각까지 받은 날씨, 정시 값이 아직 없으면 직전 정시), `serve_predict.record` p_raw_live·p_cal_live·wx_live_hour 열, `live_lookup` 확률을 p_cal_live로.
 - 검증: 시험 35 OK. serving_parity exit 1(seat_lead 8·rem_lead 9행, 날씨 특징 일치, #49 유형). 12-11 원본+매시 20분 합성 날씨 줄: 확률 137행 모두 당일 날씨, 같은 시각 112행 p_cal_live = p_cal(차 0), 20분 전 25행은 직전 정시. 12-15 실제 원본은 날씨 줄(22:34~) 뒤 3103 예측 행이 없어 겹침 없음.

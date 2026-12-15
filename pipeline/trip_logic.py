@@ -12,7 +12,7 @@ MAX_POLL_GAP_MS = 2 * 60 * 1000  # 수집 간격 60초. 이보다 길면 수집 
 MIN_POLL_GAP_MS = 30 * 1000  # 이보다 짧으면 간격 이상(중복 제거 뒤에도 남는 경우)
 WATERMARK_DELAY_MS = 30 * 1000
 NEW_TRIP_DROP = 2
-FRONT_MAX_SEQ = 9  # 노선 앞부분: 회차점 외 편 시작 정류장 7곳의 stationSeq 1~9(findings 12-13 F006)
+FRONT_MAX_SEQ = 9  # 기본값(12-13 F006). 노선별 값은 stop_map.json routes[노선].front_max_seq(F027a, findings "다노선 편 시작 기준")
 TICK = "__tick__"
 
 
@@ -105,9 +105,9 @@ def is_new_trip(prev_seq, seq):
     return seq <= prev_seq - NEW_TRIP_DROP
 
 
-def is_front_start(first_seq):
-    """편의 처음 관측 순번이 노선 앞부분이면 편 시작을 인정한다. 회차점(30)부터 보인 편은 시작 미확인이다."""
-    return first_seq <= FRONT_MAX_SEQ
+def is_front_start(first_seq, front_max_seq=FRONT_MAX_SEQ):
+    """편의 처음 관측 순번이 노선 앞부분(front_max_seq 이하)이면 편 시작을 인정한다. 회차점부터 보인 편은 시작 미확인이다."""
+    return first_seq <= front_max_seq
 
 
 def _event(kind, veh_id, event_ms, trip_no, seq, **extra):
