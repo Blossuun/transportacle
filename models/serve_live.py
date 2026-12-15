@@ -149,9 +149,12 @@ class Gcp:
 
 
 def history_rows(table, stop_id):
-    """정답 표에서 목표 정류장 '정답' 행만 [{date, at(KST HH:MM), y}](F035). y=1이 만석."""
+    """정답 표에서 3103 목표 정류장 '정답' 행만 [{date, at(KST HH:MM), y}](F035). y=1이 만석.
+    F027b부터 다른 노선 행도 있다(9100·3202도 화랑공원이 목표). route_id가 없는 옛 파일은 3103만 있다."""
     out = []
     for r in table.to_pylist():
+        if r.get("route_id", int(tl.ROUTE_ID)) != int(tl.ROUTE_ID):
+            continue
         if r["status"] != "정답" or r["target_stop_id"] != stop_id or r["target_first_at"] is None:
             continue
         out.append({"date": r["service_date"].isoformat(),

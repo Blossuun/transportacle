@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-15 22:41
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-15 23:49
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -27,7 +27,7 @@
 | bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 720 | 9.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API; 기상청 API허브 관측자료는 공공누리 출처표시, 미확인) | 없음 |
 | bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 1 | 9.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
 | gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 54.4KB | 3,085 | - | 없음(차량번호 없음, vehId만) |
-| gold | `live_label` | 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017) | 2026-12-10 ~ 2026-12-11 | 2 | 25.4KB | 21 | - | 없음(차량번호 없음, vehId만) |
+| gold | `live_label` | 실시간 정답 (노선·편당 1행, 핵심 정류장 도착 전 마지막 관측 빈자리 ≤ 1, 결정 0017·0034) | 2026-12-10 ~ 2026-12-11 | 2 | 26.5KB | 21 | - | 없음(차량번호 없음, vehId만) |
 | gold | `quality` | 날짜·정류장별 모델 품질 지표(10분 전 예측 대 실시간 정답, F029·결정 0030) | 2026-12-10 ~ 2026-12-11 | 2 | 3.2KB | 2 | - | 없음 |
 
 ## 상세
@@ -231,18 +231,20 @@
 
 - **위치**: `data/lake/gold/live_label/service_date=*/labels.parquet`
 - **형식**: parquet
-- **단위**: 편 1행 (정답 제외 사유도 같은 행에 status로 남김)
+- **단위**: 노선·편 1행 (정답 제외 사유도 같은 행에 status로 남김). F027b부터 22노선
 - **키**: `trip_key`
 - **만드는 명령**: uv run --group model models/live_label.py
 - **입력**: `live_raw_vm`, `prediction_m2`
 
 | 열 | 뜻 |
 |---|---|
-| `trip_key` | YYYY-MM-DD:veh:trip_no (prediction_m2와 같은 편 키) |
+| `route_id` | 경기도 routeId (F027b부터. 없는 옛 파일은 3103만) |
+| `trip_key` | 3103은 YYYY-MM-DD:veh:trip_no (prediction_m2와 같은 편 키), 다른 노선은 YYYY-MM-DD:route:veh:trip_no |
 | `status` | 정답 또는 제외 사유(목표 앞 관측 없음, 승차 정류장 미관측, 수집 공백 등) |
 | `y` | status = 정답일 때만, seat_before ≤ 1 |
-| `seat_before, before_station_seq` | 화랑공원 첫 관측 전 마지막 31~33 빈자리와 그 stationSeq |
-| `seat_target_first, n_target` | 화랑공원 첫 관측 값과 관측 횟수(진단용, y에 안 씀) |
+| `seat_before, before_station_seq` | 목표 첫 관측 전 순번이 가장 큰 관측의 빈자리와 그 stationSeq(silver 밖 지점 포함, 3103은 31~33) |
+| `target_stop_id` | 노선 핵심 정류장(stop_map.json routes[r].key_stop) |
+| `seat_target_first, n_target` | 목표 첫 관측 값과 관측 횟수(진단용, y에 안 씀) |
 | `has_prediction` | prediction_m2에 같은 편의 status='예측' 행이 있음 |
 
 ### `quality`

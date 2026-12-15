@@ -109,8 +109,8 @@ def kst_datetime(s):
     return t.replace(tzinfo=fr.KST) if t.tzinfo is None else t.astimezone(fr.KST)
 
 
-def responses(lines, t_from=None, t_to=None):
-    """raw 줄 -> (KST 수신 시각, 노선 버스 목록) 시간순. 입력 처리 규정 1~5. 버린 줄 수를 센다."""
+def responses(lines, t_from=None, t_to=None, route=ROUTE_ID):
+    """raw 줄 -> (KST 수신 시각, 노선 버스 목록) 시간순. 입력 처리 규정 1~5. 버린 줄 수를 센다. route: 노선(기본 3103, F027b)."""
     stats = Counter()
     out = []
     for line in lines:
@@ -122,7 +122,7 @@ def responses(lines, t_from=None, t_to=None):
         if not isinstance(r, dict) or r.get("api") != "location":
             stats["위치 아님"] += 1
             continue
-        if not is_route_location(r):  # 다노선 수집(F026): 다른 노선 위치 응답
+        if not is_route_location(r, route):  # 다노선 수집(F026): 다른 노선 위치 응답
             stats["다른 노선 위치"] += 1
             continue
         if r.get("status") != 200 or not r.get("body"):
@@ -146,7 +146,7 @@ def responses(lines, t_from=None, t_to=None):
             continue
         bl = msg["busLocationList"]
         bl = [bl] if isinstance(bl, dict) else (bl if isinstance(bl, list) else [])
-        buses = [b for b in bl if isinstance(b, dict) and _int(b.get("routeId")) == ROUTE]
+        buses = [b for b in bl if isinstance(b, dict) and _int(b.get("routeId")) == int(route)]
         stats["버스 목록 응답"] += 1
         out.append((t, buses))
     out.sort(key=lambda x: x[0])
@@ -205,9 +205,9 @@ def start_rule(route=ROUTE_ID):
 
 
 class Replay:
-    def __init__(self, bundle, every=False):
+    def __init__(self, bundle, every=False, route=ROUTE_ID):
         self.b = bundle
-        self.start_stops, self.front_max_seq = start_rule()
+        self.start_stops, self.front_max_seq = start_rule(route)
         self.every = every  # True면 응답마다 닿은 편 전부를 판정한다(record). 기본값은 편당 첫 예측 1회(serve)
         self.cur = {}
         self.trips = []

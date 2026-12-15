@@ -284,7 +284,7 @@
       "3103 정답이 변경 전후 같은지 확인한다",
       "unittest가 모두 OK인지 확인한다"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F027c",

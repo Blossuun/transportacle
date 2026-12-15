@@ -275,20 +275,22 @@ datasets:
 
   - id: live_label
     layer: gold
-    title: 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017)
+    title: 실시간 정답 (노선·편당 1행, 핵심 정류장 도착 전 마지막 관측 빈자리 ≤ 1, 결정 0017·0034)
     path: data/lake/gold/live_label/service_date=*/labels.parquet
     format: parquet
-    grain: 편 1행 (정답 제외 사유도 같은 행에 status로 남김)
+    grain: 노선·편 1행 (정답 제외 사유도 같은 행에 status로 남김). F027b부터 22노선
     keys: [trip_key]
     time_column: service_date
     produced_by: uv run --group model models/live_label.py
     inputs: [live_raw_vm, prediction_m2]
     columns:
-      trip_key: YYYY-MM-DD:veh:trip_no (prediction_m2와 같은 편 키)
+      route_id: 경기도 routeId (F027b부터. 없는 옛 파일은 3103만)
+      trip_key: 3103은 YYYY-MM-DD:veh:trip_no (prediction_m2와 같은 편 키), 다른 노선은 YYYY-MM-DD:route:veh:trip_no
       status: 정답 또는 제외 사유(목표 앞 관측 없음, 승차 정류장 미관측, 수집 공백 등)
       y: status = 정답일 때만, seat_before ≤ 1
-      seat_before, before_station_seq: 화랑공원 첫 관측 전 마지막 31~33 빈자리와 그 stationSeq
-      seat_target_first, n_target: 화랑공원 첫 관측 값과 관측 횟수(진단용, y에 안 씀)
+      seat_before, before_station_seq: 목표 첫 관측 전 순번이 가장 큰 관측의 빈자리와 그 stationSeq(silver 밖 지점 포함, 3103은 31~33)
+      target_stop_id: 노선 핵심 정류장(stop_map.json routes[r].key_stop)
+      seat_target_first, n_target: 목표 첫 관측 값과 관측 횟수(진단용, y에 안 씀)
       has_prediction: prediction_m2에 같은 편의 status='예측' 행이 있음
     pii: 없음(차량번호 없음, vehId만)
   - id: quality

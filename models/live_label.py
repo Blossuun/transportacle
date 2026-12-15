@@ -2,10 +2,15 @@
 
     uv run --group model models/live_label.py [--date YYYY-MM-DD ...] [--redo]
 
-편(serve_predict.responses()·Replay로 나눈 편) 하나마다 정답 한 행을 만든다.
-- 앞 값: 화랑공원(stop_index 25, stationSeq 34)을 처음 관측한 응답 이전의 31~33 관측 가운데 마지막 remainSeatCnt.
-- y = 앞 값 <= 1 (status = '정답'일 때만). 제외 사유는 status에 남긴다. 34 자신의 값은 진단 열로만 둔다.
-- 입력: data/lake/raw/live_vm/YYYY-MM-DD.jsonl, data/lake/gold/prediction_m2/service_date=D/rows.parquet. 네트워크 호출 없음.
+편(serve_predict.responses()·Replay로 나눈 편) 하나마다 정답 한 행을 만든다. 노선마다 따로 한다(F027b).
+- 목표: 노선의 핵심 정류장(stop_map.json routes[r].key_stop, 3103은 화랑공원 stop_index 25·stationSeq 34).
+- 앞 값: 목표를 처음 관측한 응답 이전, 목표 순번보다 앞선 관측(silver에 없는 지점 포함) 가운데 순번이 가장 큰 것의
+  remainSeatCnt. 그 순번이 board_min_seq(목표 앞 실제 정류장 3개 중 첫 순번, 3103은 31) 미만이면 '승차 정류장 미관측'.
+  silver 정류장만 쓰면 고속도로 구간 노선(5100·7800 등)은 빈자리 편이 5분 규칙에 걸려 만석 편만 남는다(findings F027b).
+- y = 앞 값 <= 1 (status = '정답'일 때만). 제외 사유는 status에 남긴다. 목표 자신의 값은 진단 열로만 둔다.
+- trip_key: 3103은 "날짜:차량:편"(예측 기록과 같은 키), 다른 노선은 "날짜:노선:차량:편".
+- 입력: data/lake/raw/live_vm/YYYY-MM-DD.jsonl(또는 --raw-dir 아래 날짜 폴더의 *.jsonl),
+  data/lake/gold/prediction_m2/service_date=D/rows.parquet(없으면 has_prediction=False). 네트워크 호출 없음.
 - 출력: data/lake/gold/live_label/service_date=D/labels.parquet, summary.json(마지막에 쓴다).
 """
 import argparse
@@ -16,26 +21,22 @@ from collections import Counter, namedtuple
 from datetime import UTC, datetime
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "pipeline"))
-import feature_rules as fr  # noqa: E402
 import predict_daily as pdl  # noqa: E402
 import serve_predict as sp  # noqa: E402
 import trip_logic as tl  # noqa: E402
 from runlog import KST, run, save_result  # noqa: E402
 
 OUT = ROOT / "data/lake/gold/live_label"
-TARGET = sp.TARGET  # 25
-TARGET_ID = sp.TARGET_ID  # 206000544 화랑공원남편
-TARGET_SEQ = 34  # staOrder (화랑공원남편)
-BOARD_SEQ_MIN = 31  # 승차 정류장 구간 하한(staOrder). 31 제2테크노밸리 ~ 33 금토천교
+ROUTE = int(sp.ROUTE_ID)  # 3103
 MIN_TRIPS = 10  # 5-3a-3(c) 편 수 기준
 Obs = namedtuple("Obs", "t idx seq rem")
-COLUMNS = ["service_date", "veh", "trip_no", "trip_key", "target_stop_id", "target_stop_index", "status", "y",
+Target = namedtuple("Target", "route stop idx seq board_min")
+COLUMNS = ["service_date", "route_id", "veh", "trip_no", "trip_key", "target_stop_id", "target_stop_index", "status", "y",
            "seat_before", "before_stop_index", "before_station_seq", "before_at", "target_first_at", "target_last_at",
            "gap_sec", "n_target", "seat_target_first", "seat_target_last", "max_station_seq", "has_prediction"]
 
@@ -50,8 +51,8 @@ class _StopMapOnly:
 class LabelReplay(sp.Replay):
     """Replay와 같은 편 분할을 쓰고, 편마다 관측 (시각, 정류장 index, stationSeq, remainSeatCnt) 목록을 남긴다."""
 
-    def __init__(self, stop_map):
-        super().__init__(_StopMapOnly(stop_map), every=False)
+    def __init__(self, stop_map, route=ROUTE):
+        super().__init__(_StopMapOnly(stop_map), every=False, route=route)
         self.obs = {}  # (veh, trip_no) -> [Obs] (시간순)
 
     def _evaluate(self, trip, t, idx, veh):
@@ -71,12 +72,15 @@ class LabelReplay(sp.Replay):
 
 
 def load_stop_map():
-    """3103 정류장 → stop_index. 서빙용 stop_map.json(build_stop_map, silver에서 만든 같은 표)이 있으면 그것을 쓴다:
-    배치 VM에 silver(2.5GB)를 올리지 않기 위해(F010). 없으면 silver에서 바로 만든다."""
-    if sp.STOP_MAP.exists():
-        return {int(k): v for k, v in json.loads(sp.STOP_MAP.read_text(encoding="utf-8"))["stops"].items()}
-    con = duckdb.connect()
-    return {sid: idx for (rid, sid), idx in fr.stop_index_of(con).items() if rid == sp.ROUTE}
+    """노선 → (정류장 → stop_index, 목표). 서빙용 stop_map.json(build_stop_map)을 쓴다: 배치 VM에 silver를 올리지 않기 위해(F010).
+    편 시작 규칙(Replay)도 이 파일을 읽으므로 없으면 실패한다."""
+    if not sp.STOP_MAP.exists():
+        raise FileNotFoundError(f"{sp.STOP_MAP} 없음. uv run models/build_stop_map.py 로 만든다")
+    routes = json.loads(sp.STOP_MAP.read_text(encoding="utf-8")).get("routes") or {}
+    if any("board_min_seq" not in v for v in routes.values()) or str(ROUTE) not in routes:
+        raise ValueError(f"{sp.STOP_MAP}에 노선별 핵심 정류장(key_stop) 없음. build_stop_map을 다시 돌린다")
+    return {int(r): ({int(k): i for k, i in v["stops"].items()}, Target(int(r), v["key_stop"], v["key_index"], v["key_seq"], v["board_min_seq"]))
+            for r, v in routes.items()}
 
 
 def _ms(t):
@@ -91,15 +95,15 @@ def _kst(ms):
     return datetime.fromtimestamp(ms / 1000, KST).isoformat(timespec="seconds")
 
 
-def _polls(lines):
-    """위치 요청 시각(ms): api=location, 상태 200, 본문 있는 줄(버스 0대 응답 포함). 정렬된 목록."""
+def _polls(lines, route=ROUTE):
+    """노선 위치 요청 시각(ms): api=location, 상태 200, 본문 있는 줄(버스 0대 응답 포함). 정렬된 목록."""
     out = []
     for line in lines:
         try:
             r = json.loads(line)
         except ValueError:
             continue
-        if tl.is_route_location(r) and r.get("status") == 200 and r.get("body") and r.get("requested_at"):
+        if tl.is_route_location(r, route) and r.get("status") == 200 and r.get("body") and r.get("requested_at"):
             out.append(tl.to_ms(r["requested_at"]))
     return sorted(out)
 
@@ -110,26 +114,24 @@ def _collector_gap(polls, kind, event_ms, gap_ms=0):
     return tl.mark_collector_gaps([ev], polls)[0]["collector_gap"]
 
 
-def _judge(obs, polls):
-    """편 하나의 관측 목록 -> (status, 앞 관측, 목표 첫 관측, 목표 관측 목록). 규칙은 설계 0008 '정답 규칙' 표."""
-    target = [o for o in obs if o.idx == TARGET]
+def _judge(obs, polls, tg):
+    """편 하나의 관측 목록 -> (status, 앞 관측, 목표 첫 관측, 목표 관측 목록). 규칙은 설계 0008 '정답 규칙' 표.
+    tg: 노선 목표(Target). 앞 값 구간은 tg.board_min ~ tg.seq − 1(silver에 없는 지점 관측도 쓴다, F027b V3)."""
+    target = [o for o in obs if o.idx == tg.idx]
     first = target[0] if target else None
-    if first is not None:
-        prior = [o for o in obs if o.t < first.t and o.idx is not None and o.idx < TARGET and o.rem is not None]
-    else:
-        prior = [o for o in obs if o.idx is not None and o.idx < TARGET and o.rem is not None]
-    before = max(prior, key=lambda o: (o.idx, o.t)) if prior else None
+    prior = [o for o in obs if (first is None or o.t < first.t) and o.seq < tg.seq and o.rem is not None]
+    before = max(prior, key=lambda o: (o.seq, o.t)) if prior else None
     max_seq = max(o.seq for o in obs)
     if before is None:
         status = "목표 앞 관측 없음"
     elif first is None:
-        if max_seq > TARGET_SEQ:
+        if max_seq > tg.seq:
             status = "목표 미관측(뒤 정류장 관측)"
         elif _collector_gap(polls, "lost", _ms(max(o.t for o in obs))):
             status = "목표 미도착(수집 공백·종료)"
         else:
             status = "목표 미도착(사라짐)"
-    elif before.seq < BOARD_SEQ_MIN:
+    elif before.seq < tg.board_min:
         status = "승차 정류장 미관측"
     else:
         ok_seat = before.rem <= 1  # 예외: 31~33 값이 1석 이하면 공백·미관측이 있어도 정답
@@ -142,28 +144,26 @@ def _judge(obs, polls):
     return status, before, first, target
 
 
-def label_day(lines, service_date, stop_map=None, pred_keys=()):
-    """하루 원본 -> (편당 1행 DataFrame, 요약 dict). pred_keys: S-2 기록에서 status='예측'인 trip_key 집합."""
-    if stop_map is None:
-        stop_map = load_stop_map()
-    pred_keys = set(pred_keys)
-    recs, stats = sp.responses(lines)
-    rep = LabelReplay(stop_map)
+def _route_rows(lines, service_date, route, stops, tg):
+    """노선 하나 -> (행 목록, responses 통계, 폴링, 공백 구간, label_of 차이 수(3103만 센다))."""
+    recs, stats = sp.responses(lines, route=route)
+    rep = LabelReplay(stops, route)
     for t, buses in recs:
         rep.feed(t, buses)
-    polls = _polls(lines)
+    polls = _polls(lines, route)
     gaps = [(a, b) for a, b in zip(polls, polls[1:], strict=False) if b - a > tl.MAX_POLL_GAP_MS]
     rows, label_diff = [], 0
     for trip in rep.trips + list(rep.cur.values()):
         obs = rep.obs[(trip.veh, trip.no)]
-        status, before, first, target = _judge(obs, polls)
+        status, before, first, target = _judge(obs, polls, tg)
         y = int(before.rem <= 1) if status == "정답" else None
-        if status == "정답" and sp.label_of(trip) != y:
+        if route == ROUTE and status == "정답" and sp.label_of(trip) != y:
             label_diff += 1
-        key = f"{service_date.isoformat()}:{trip.veh}:{trip.no}"
+        key = (f"{service_date.isoformat()}:{trip.veh}:{trip.no}" if route == ROUTE
+               else f"{service_date.isoformat()}:{route}:{trip.veh}:{trip.no}")
         rows.append({
-            "service_date": service_date, "veh": trip.veh, "trip_no": trip.no, "trip_key": key,
-            "target_stop_id": TARGET_ID, "target_stop_index": TARGET, "status": status, "y": y,
+            "service_date": service_date, "route_id": route, "veh": trip.veh, "trip_no": trip.no, "trip_key": key,
+            "target_stop_id": tg.stop, "target_stop_index": tg.idx, "status": status, "y": y,
             "seat_before": before.rem if before else None,
             "before_stop_index": before.idx if before else None,
             "before_station_seq": before.seq if before else None,
@@ -175,17 +175,36 @@ def label_day(lines, service_date, stop_map=None, pred_keys=()):
             "seat_target_first": first.rem if first else None,
             "seat_target_last": target[-1].rem if target else None,
             "max_station_seq": max(o.seq for o in obs),
-            "has_prediction": key in pred_keys,
         })
+    return rows, stats, polls, gaps, label_diff
+
+
+def label_day(lines, service_date, stop_map=None, pred_keys=()):
+    """하루 원본 -> (노선·편당 1행 DataFrame, 요약 dict). pred_keys: S-2 기록에서 status='예측'인 trip_key 집합.
+    요약 맨 위 값은 3103(기존 소비자 호환), 노선별 값은 "노선별"에 둔다."""
+    if stop_map is None:
+        stop_map = load_stop_map()
+    pred_keys = set(pred_keys)
+    rows, main = [], None
+    for route, (stops, tg) in sorted(stop_map.items()):
+        r_rows, stats, polls, gaps, label_diff = _route_rows(lines, service_date, route, stops, tg)
+        rows += r_rows
+        if route == ROUTE:
+            main = (stats, polls, gaps, label_diff)
+    for r in rows:
+        r["has_prediction"] = r["trip_key"] in pred_keys
     df = pd.DataFrame(rows, columns=COLUMNS)
-    df = df.astype({"veh": "int64", "trip_no": "int32", "target_stop_id": "int64", "target_stop_index": "int32",
+    df = df.astype({"route_id": "int64", "veh": "int64", "trip_no": "int32", "target_stop_id": "int64", "target_stop_index": "int32",
                     "max_station_seq": "int32", "has_prediction": bool, "gap_sec": "float64", "status": "object"})
     df = df.astype({c: "Int64" for c in ["seat_before", "before_stop_index", "before_station_seq", "n_target",
                                          "seat_target_first", "seat_target_last"]})
     df["y"] = df["y"].astype("Int8")
     for c in ["before_at", "target_first_at", "target_last_at"]:
         df[c] = pd.to_datetime(df[c], utc=True)
-    summary = _summary(df, stats, polls, gaps, label_diff, pred_keys)
+    summary = _summary(df[df.route_id == ROUTE], *main, pred_keys)
+    summary["노선별"] = {str(r): {"편 수": len(g), "정답 편 수": int((g.status == "정답").sum()),
+                               "y=1 편 수": int(((g.status == "정답") & (g.y == 1)).sum()), "상태별 편 수": _counts(g.status)}
+                      for r, g in df.groupby("route_id")}
     return df, summary
 
 
@@ -237,12 +256,36 @@ def labeled_total(exclude=None):
     return total
 
 
-def process(d, stop_map):
-    raw = pdl.LIVE / f"{d.isoformat()}.jsonl"
+def _raw_files(d, raw_dir=None):
+    """날짜 원본 파일 목록: --raw-dir이면 그 아래 날짜 폴더의 *.jsonl(다노선 분할 파일), 아니면 LIVE/날짜.jsonl."""
+    if raw_dir is not None:
+        return sorted((raw_dir / d.isoformat()).glob("*.jsonl"))
+    p = pdl.LIVE / f"{d.isoformat()}.jsonl"
+    return [p] if p.exists() else []
+
+
+def _read_lines(files):
+    """여러 파일이면 requested_at 순으로 합친다(중복 폴링 제거가 연속 간격을 보므로). 해석 못 하는 줄은 뒤에 둔다."""
+    lines = [ln for f in files for ln in f.read_text(encoding="utf-8").splitlines()]
+    if len(files) <= 1:
+        return lines
+
+    def at(ln):
+        try:
+            return tl.to_ms(json.loads(ln)["requested_at"])
+        except (ValueError, TypeError, KeyError):
+            return float("inf")
+    return sorted(lines, key=at)
+
+
+def process(d, stop_map, raw_dir=None):
+    files = _raw_files(d, raw_dir)
     pred_summary = pdl.summary_path(d, pdl.GOLD)
-    pred = pd.read_parquet(pdl.GOLD / f"service_date={d.isoformat()}" / "rows.parquet", columns=["trip_key", "status"])
-    pred_keys = set(pred.loc[pred.status == "예측", "trip_key"])
-    lines, quality = tl.drop_duplicate_polls(raw.read_text(encoding="utf-8").splitlines())  # 원본은 그대로(S-4a)
+    pred_keys = set()
+    if pred_summary.exists():
+        pred = pd.read_parquet(pdl.GOLD / f"service_date={d.isoformat()}" / "rows.parquet", columns=["trip_key", "status"])
+        pred_keys = set(pred.loc[pred.status == "예측", "trip_key"])
+    lines, quality = tl.drop_duplicate_polls(_read_lines(files))  # 원본은 그대로(S-4a)
     df, summ = label_day(lines, d, stop_map, pred_keys)
     out = OUT / f"service_date={d.isoformat()}"
     out.mkdir(parents=True, exist_ok=True)
@@ -253,12 +296,16 @@ def process(d, stop_map):
     df.to_parquet(tmp, index=False)
     os.replace(tmp, out / "labels.parquet")
     cum = labeled_total(exclude=d) + summ["정답 붙은 편 수"]
-    result = {"service_date": d.isoformat(), "raw_file": pdl.rel(raw), "raw_sha256": pdl.sha256(raw),
-              "prediction_summary": pdl.rel(pred_summary), "원본 품질": quality, **summ,
+    raw_info = ({"raw_file": pdl.rel(files[0]), "raw_sha256": pdl.sha256(files[0])} if len(files) == 1 else
+                {"raw_dir": pdl.rel(files[0].parent), "raw_files": len(files)})
+    result = {"service_date": d.isoformat(), **raw_info,
+              "prediction_summary": pdl.rel(pred_summary) if pred_summary.exists() else None, "원본 품질": quality, **summ,
               "누적 정답 붙은 편 수(실행 시점)": cum, "판정 가능(실행 시점)": cum >= MIN_TRIPS}
-    save_result(summary, result, inputs=[raw, pred_summary, out / "labels.parquet"])
+    save_result(summary, result, inputs=[*files[:1], *([pred_summary] if pred_summary.exists() else []), out / "labels.parquet"])
     print(f"{d} 편 {summ['편 수']}, 정답 {summ['정답 편 수']}, 정답 붙은 편 {summ['정답 붙은 편 수']}, "
           f"상태별 {summ['상태별 편 수']}", flush=True)
+    for r, v in summ["노선별"].items():
+        print(f"  {r} 편 {v['편 수']}, 정답 {v['정답 편 수']}, y=1 {v['y=1 편 수']}", flush=True)
 
 
 def print_table():
@@ -281,17 +328,19 @@ def main():
     ap.add_argument("--redo", action="store_true", help="이미 처리한 날짜도 다시 처리한다")
     ap.add_argument("--source", choices=["rsync", "pubsub"], default="rsync",
                     help="원본: rsync(live_vm) 또는 pubsub(predict_daily --source pubsub가 모은 live_pubsub)")
+    ap.add_argument("--raw-dir", type=Path, default=None,
+                    help="다노선 분할 원본 폴더(그 아래 YYYY-MM-DD/*.jsonl). 주면 예측 기록이 없어도 처리한다(has_prediction=False)")
     a = ap.parse_args()
     pdl.use_source(a.source)
 
     days = a.date or pdl.live_dates()
     candidates = []
     for d in days:
-        if not pdl.summary_path(d, pdl.GOLD).exists():
+        if a.raw_dir is None and not pdl.summary_path(d, pdl.GOLD).exists():
             if d in a.date:
                 print(f"{d} 예측 기록 없음, 건너뜀", flush=True)
             continue
-        if not (pdl.LIVE / f"{d.isoformat()}.jsonl").exists():
+        if not _raw_files(d, a.raw_dir):
             print(f"{d} 원본 없음, 건너뜀", flush=True)
             continue
         candidates.append(d)
@@ -301,7 +350,7 @@ def main():
     if todo:
         stop_map = load_stop_map()
         for d in todo:
-            process(d, stop_map)
+            process(d, stop_map, a.raw_dir)
     else:
         print("처리할 날짜 없음", flush=True)
     print_table()
