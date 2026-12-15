@@ -233,9 +233,9 @@ datasets:
     layer: bronze
     title: 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄)
     path: data/lake/raw/pubsub_bus_raw/*/*.jsonl
-    format: JSONL(메시지 1건 = 1줄, 수집기 원본 줄과 같음)
-    source: gs://transportacle-raw-1/pubsub/bus-raw (구독 bus-raw-archive, 결정 0024)
-    license: 이용허락범위 제한 없음 (live_raw와 같은 API)
+    format: JSONL(메시지 1건 = 1줄, 수집기 원본 줄과 같음). 2026-12-15 22:34 KST부터 api=kma_asos 줄(기상청 API허브 수원 119 직전·현재 정시, body는 고정폭 텍스트, 결정 0033)도 섞인다
+    source: gs://transportacle-raw-1/pubsub/bus-raw (구독 bus-raw-archive, 결정 0024; 날씨는 Cloud Run Job weather-job)
+    license: 이용허락범위 제한 없음 (live_raw와 같은 API; 기상청 API허브 관측자료는 공공누리 출처표시, 미확인)
     period: 2026-12-13 16:00 이후
     pii: 없음
     refresh: uv run --group model models/predict_daily.py --source pubsub

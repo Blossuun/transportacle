@@ -58,10 +58,11 @@
 | 12-05 19:27 | calendar_day | `-` | finished | 3초 | 0.1GB | f53f196 |
 <!-- auto:end -->
 
-## 손으로 적은 기록 (12-05 19:27 이전)
+## 손으로 적은 기록 (12-05 19:27 이전, 이후는 GCP 스팟 VM 실행)
 
 | 날짜 | 작업 | 명령 | 규모 | 시간 | 비고 |
 |---|---|---|---|---|---|
+| 12-15 | F011 날씨 효과 prep+run (스팟 VM n2-highmem-16, 128GB) | `run_spot.ps1 -Name f011-wx2` → `wx_effect.py prep && run` | 학습 365만·조기 종료 35만·평가 355만, 학습 2번 | prep 254초, run 407초(학습 98+97초), 명령 전체 673초, VM 약 13분(12:50~13:03 UTC) | PC는 적재만 1,417초. n2-highmem-8(64GB)은 prep 중 exit 137(troubleshooting #136). 입력 업로드 약 90초(약 2GB) |
 | 12-06 | 5-3a-2 특징 표 `window full` (공통화 전) | `models/features.py window full` | 학습 전체 3,998,201행 | 907초 | 최대 12.2GB(`logs/runs` 20261206T225751) |
 | 12-06 | 5-3a-2 특징 표 `window full` (공통화 후) | 같은 명령 | 같음 | 852초 | 최대 12.2GB(`logs/runs` 20261206T231322), 산출물 차이 0 |
 | 12-06 | 5-3a-3·4 실시간 예측 시험·특징 비교 | `models/serve_predict.py` 2회, `models/serving_parity.py` | 2~10편 | 26~34초 | 최대 3.1GB |

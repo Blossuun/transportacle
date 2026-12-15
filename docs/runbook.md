@@ -60,6 +60,11 @@
 - 확인: `gcloud pubsub subscriptions pull bus-raw-dead-hold --limit 5`(ack 없이 보기).
 - 조치: 원인 해결 뒤 VM 원본 파일로 해당 시각이 채워졌는지 확인. 필요하면 다시 발행.
 
+## P2 날씨 수집
+- 뜻: Cloud Run Job `weather-job`(10분마다, 결정 0033)이 40분 동안 성공하지 못했거나 ERROR 줄을 냈다. 서빙은 날씨 결측 규칙으로 계속 예측한다(손해는 Brier 약 +0.0007, findings 12-15).
+- 확인: `gcloud run jobs executions list --job weather-job --region us-central1 --limit 5`, 로그 `event=request`의 `status`·`error`(401·403이면 키·활용신청), `weather_done.published`.
+- 조치: 키는 Secret `kma-apihub-key` 새 버전, 활용신청은 사용자가 API허브에서. 스케줄러 일시 정지: `gcloud scheduler jobs pause weather-job-every-10m --location us-central1`.
+
 ## 서빙 VM 상태 확인
 서빙 VM `serving`(F023)은 외부 IP가 없어 IAP 터널로만 들어간다: `gcloud compute ssh serving --zone us-central1-a --tunnel-through-iap`.
 1. `sudo systemctl status serving`, `sudo journalctl -u serving -n 30 -o cat`(`restored`·`state` 줄)

@@ -2,12 +2,29 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-15 — F011 2단계(서빙·배치 반영) 구현, 배포 전
+- `feature_rules.parse_kma·live_weather·weather_as_of`(그 시각까지 받은 날씨, 정시 값이 아직 없으면 직전 정시), `serve_predict.record` p_raw_live·p_cal_live·wx_live_hour 열, `live_lookup` 확률을 p_cal_live로.
+- 검증: 시험 35 OK. serving_parity exit 1(seat_lead 8·rem_lead 9행, 날씨 특징 일치, #49 유형). 12-11 원본+매시 20분 합성 날씨 줄: 확률 137행 모두 당일 날씨, 같은 시각 112행 p_cal_live = p_cal(차 0), 20분 전 25행은 직전 정시. 12-15 실제 원본은 날씨 줄(22:34~) 뒤 3103 예측 행이 없어 겹침 없음.
+- 서빙 VM 배포(사용자 "배포", 23:12): 3개 파일 SHA-256 PC와 같음, NRestarts 0, 복구 225.8초(#140), /state에 p_cal_live·wx_live_hour 필드 확인(밤이라 확률 행 없음).
+- 남은 것: 12-16 16:00 이후 실제 서빙 행·배치 예측 기록(prediction_m2 wx_live_hour)의 날씨 결측 0% 확인 → F011 통과. quality_daily는 아직 p_cal_rt를 평가한다.
+
 ## 2026-12-15 22:45 — 수집 뒤 점검(예약 작업, 12-14·12-15)
 - F026 통과: 다노선 원본(수집기 VM `data/raw_multi`) 12-14·15 모두 12,960줄, 대상 36개(위치 21·도착 15) 각 360, 상태 200·resultCode 0. 3103 원본 720(위치·도착 각 360, 12-13과 같음). Pub/Sub 보관본(`gs://transportacle-raw-1/pubsub/bus-raw/날짜/`)도 대상 38개(3103 포함) 각 360분. 요청 수(`logs/collect*/날짜.jsonl` request·attempts): 위치 7,920·7,922(79.2%), 도착 5,760·5,761(57.6%) ≤ 80%. unittest 35개 OK. 1단계는 --once 발행 시험 대신 --daily(같은 collect_once 매 분)로 노선마다 로컬·Pub/Sub 확인.
 - F034 미통과: serving_lag_s 12-14·15 16:01~22:00 KST 각 360점(평균 1.5·1.6초), batch_events RUN_SUCCESS·raw_vs_prediction passed가 12-14·15 22:39~22:40 KST 1건씩. 공개 대시보드(2일 창)에서 VM 메모리가 한 줄(범례 `{{metric.label.instance_name}}`)로 세 VM 구분 안 됨, 서빙 오류 패널 "No data"(오류 0건이라 시계열 없음) → 2단계 미충족(troubleshooting #140).
 - F010·F029: 12-13·14·15 일정 실행(`dagster/schedule_name=daily_batch_schedule`, 수동 실행은 12-13 11:51 UTC 뒤 없음) SUCCESS, 버킷 lake/gold prediction_m2·live_label·quality 날짜마다 생김. 버스 응답 수 = 기록 응답 수 = 360(VM 3103 위치 360과 같음). quality 행 12-13~15 대시보드 표에 보임. 무인 3일 연속(5일 차 12-17). 실행 시간 43초 → 9분 16초·9분 36초(다노선 원본 12배).
 - 운영: 세 VM 서비스 NRestarts 0(collector·collector-multi·serving·dagster-daemon·webserver·ops-agent), 12-14 이후 커널 OOM 0. 12-15 다노선 재시도 3건(18:58~18:59 URLError, 2차 성공), Pub/Sub 발행 실패 2건(20:02·20:10 TimeoutError, 즉시 재발행). 보관본 12-15 20:15~20:17 중복 38줄(하류 중복 제거로 예측 영향 없음). 알림 사건 목록은 콘솔 로그인 필요로 미확인, 정책 조건 기준 발화 근거 없음. 다노선 발행 실패는 알림 지표에 안 잡힘(#141).
 - 다음: F034 대시보드 메모리 그룹 키·오류 0 표시 고치고 배포(사용자 승인), 다노선 지표 필터 보강(#141), 12-17 뒤 F010 3·4단계 판정. F027 착수 가능(다노선 원본 2일치 있음).
+
+## 2026-12-15 — F011 당일 날씨 1단계(결정 0033, C안) 진행 중
+- 사용자: 당일 날씨 받기 → 시스템 설계 비교 뒤 C(Scheduler + Cloud Run Job → bus-raw). `collector/weather_job.py`, `infra/weather_job.tf`, runbook "P2 날씨 수집". 기반 apply 8개, 이미지 collector:weather-1 빌드 성공(#138).
+- 사용자 키 버전 1 → apply 5 추가(#139 해결). 22:34 1회 실행 성공, 보관 버킷에 kma_asos 줄 확인. 10분 일정 정상(22:40·22:50·23:01 published). 공개 지연: 23:01 호출에 23:00 관측 없음, 22:34엔 22:00 있음 → 1~34분 사이(사용자 "측정 그만"으로 중단). 이후 PC 대기 없이 Cloud Logging `weather_done.rows` 기록을 나중에 한 번 조회해 잰다(사용자 "5분 이상 기다리는 작업 만들지 마"). 첫 연결 시간 초과(11초)가 잦음(4번 중 3번), 재시도로 성공. 다음: 2단계(서빙·배치 반영).
+
+## 2026-12-15 — 결정 0032 스팟 VM 학습 경로, F011 날씨 효과 실험 VM 실행
+- 사용자 "A+B 함께": `models/wx_effect.py`(prep 캐시/run), `infra/train.tf`(SA train-job, train/ 접두·train- VM만) apply 3 추가, `infra/jobs/run_spot.ps1`·`startup_train.sh`. 연기 시험 smoke1 실패(libgomp1, troubleshooting #135) → smoke2 exit 0, 44초, 출력 업로드·VM 자동 삭제 확인. tar 경로 문제 #134.
+- 실험: n2-highmem-8은 메모리 부족(#136) → n2-highmem-16 f011-wx2 exit 0, 명령 673초, VM 자동 삭제 확인. 결과(findings): 현재 서빙(결측 규칙) Brier +0.00072, 날씨 없이 학습 +0.00011(관측 날씨 기준). 다음: F011 방향(당일 날씨 받기 / 날씨 없이 재학습) 사용자 선택.
+
+## 2026-12-14 — F011 날씨 효과 측정 중단(사용자 PC 종료)
+- 서빙 날씨 원천 선택 전에 효과부터 재기로 함(사용자). 1~8월 학습·9~10월 평가로 관측 날씨/결측 규칙/날씨 없이 학습 Brier 비교 스크립트 `data/lake/work/f011/wx_effect.py`(Git 제외). 실행 중 중단, 결과 없음. 다음: `uv run --group model python data/lake/work/f011/wx_effect.py <저장소> data/lake/work/f011/wx_effect.json` 재실행(자료 적재만 1,417초, 학습 2번 미측정). 눈은 평가 구간(9~10월)에 없어 따로 못 잰다.
 
 ## 2026-12-13 23:45 — F025 통과, F011 2단계, F034 Ops Agent
 - F025: 도착 API 오늘 1,100건 모두 정상 → 계획 호출 수가 10,000의 80% 이하(위치 79%, 도착 58%). passes true.

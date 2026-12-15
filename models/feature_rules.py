@@ -4,7 +4,7 @@
 - 값을 바꾸면 학습 표와 서빙 특징이 함께 바뀐다. 바꾼 뒤에는 features.py 재생성과 serving_parity 비교를 다시 한다.
 """
 import json
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -80,6 +80,54 @@ def load_weather():
     """날씨 행 목록 (tm, rn, ta, dsnw). 학습 build_base와 서빙이 같은 변환을 쓴다(rn·dsnw 결측은 0, ta 결측은 None)."""
     rows = [r for f in sorted(WEATHER.glob("*.json")) for r in json.loads(f.read_text(encoding="utf-8"))["rows"]]
     return [(r["tm"], float(r["rn"] or 0), float(r["ta"]) if r["ta"] else None, float(r["dsnw"] or 0)) for r in rows]
+
+
+def parse_kma(body):
+    """기상청 API허브 kma_sfctm3 고정폭 응답 -> 날씨 행 (tm, rn, ta, dsnw). load_weather와 같은 변환(F011, 결정 0033).
+    열: TA 11, RN 15, SD_TOT 21(학습 ASOS rn·ta·dsnw와 같은 값, findings 12-13). 결측 -9.0·-99.0: 강수·적설은 0, 기온은 None
+    (실제 -9.0℃도 결측으로 본다, 드묾)."""
+    rows = []
+    for line in (body or "").splitlines():
+        f = line.split()
+        if not f or line.startswith("#") or len(f) < 22 or not f[0].isdigit():
+            continue
+        tm, rn, ta, sd = f[0], float(f[15]), float(f[11]), float(f[21])
+        key = f"{tm[:4]}-{tm[4:6]}-{tm[6:8]} {tm[8:10]}:{tm[10:12]}"
+        rows.append((key, 0.0 if rn < 0 else rn, None if ta in (-9.0, -99.0) else ta, 0.0 if sd < 0 else sd))
+    return rows
+
+
+def live_weather(lines):
+    """원본 줄 중 api=kma_asos(200) -> {시각 키: [(받은 시각, (rn, ta, dsnw)), ...] 받은 순}. 서빙·배치가 같은 함수로
+    '그 시각까지 받은 날씨'만 쓴다(결정 0033)."""
+    seen = {}
+    for line in lines:
+        if '"kma_asos"' not in line:
+            continue
+        try:
+            r = json.loads(line)
+            got = datetime.fromisoformat(r["requested_at"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if r.get("api") != "kma_asos" or r.get("status") != 200:
+            continue
+        for tm, rn, ta, sd in parse_kma(r.get("body")):
+            seen.setdefault(tm, []).append((got, (rn, ta, sd)))
+    for v in seen.values():
+        v.sort(key=lambda x: x[0])
+    return seen
+
+
+def weather_as_of(seen, t):
+    """수신 시각 t에 쓸 날씨: t의 정시 관측, 아직 안 올라왔으면 한 시간 전 관측(공개 지연 1~34분, 결정 0033).
+    둘 다 t까지 받은 적 없으면 None(결측 규칙). 반환: (시각 키, (rn, ta, dsnw)) 또는 None."""
+    hour = t.replace(minute=0, second=0, microsecond=0)
+    for h in (hour, hour - timedelta(hours=1)):
+        key = h.strftime("%Y-%m-%d %H:%M")
+        got = [v for at, v in seen.get(key, []) if at <= t]
+        if got:
+            return key, got[-1]
+    return None
 
 
 def te_value(pos, n, g):

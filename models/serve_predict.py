@@ -392,14 +392,18 @@ def _calibrate(b, conds, p):
 RECORD_COLUMNS = ["service_date", "pred_at", "veh", "trip_no", "trip_key", "trip_start", "target_stop_id",
                   "target_stop_index", "cur_stop_index", "station_seq", "status", "lead_min", "seat_lead", "rem_lead",
                   "p_raw_rt", "p_cal_rt", "p_raw", "p_cal", "te_b1", "cond", "wx_missing",
-                  "eta_source", "eta_cell_n", "eta_min"]  # 뒤 3열: ETA 조회 출처·칸 n·고른 ETA(결정 0018, 설계 0009)
+                  "eta_source", "eta_cell_n", "eta_min",  # ETA 조회 출처·칸 n·고른 ETA(결정 0018, 설계 0009)
+                  "p_raw_live", "p_cal_live", "wx_live_hour"]  # 그 시각까지 받은 당일 날씨로 낸 확률(F011, 결정 0033)
 
 
 def record(lines, bundle, service_date):
     """하루 원본을 응답마다 재생해 (응답 × 닿은 편)당 한 행을 만든다(설계 0007 선택 6·10, 열 표).
     행은 확률("예측") 또는 제외 사유다. 확률은 관측 날씨 값(p_raw·p_cal)과 날씨를 결측 규칙으로 바꾼 값(p_raw_rt·p_cal_rt)을 둘 다 낸다.
+    p_*_live: 원본의 날씨 줄(api=kma_asos)에서 그 수신 시각까지 받은 날씨(fr.weather_as_of), 없으면 결측 규칙. 서빙이 보여 주는 값.
     정답(y)은 넣지 않는다. 반환: (rows DataFrame, 요약 dict)."""
     b = bundle
+    lines = list(lines)
+    seen = fr.live_weather(lines)
     recs, stats = responses(lines)
     rep = Replay(b, every=True)
     out = []  # 행마다 dict (feats는 확률 계산 뒤 지운다)
@@ -415,15 +419,21 @@ def record(lines, bundle, service_date):
     assert len({(r["resp"], r["trip"].veh, r["trip"].no) for r in out}) == len(out), "응답 안 편당 한 행이 아님"
 
     prob = [i for i, r in enumerate(out) if r["status"] == "예측"]
-    probs = {k: np.full(len(out), np.nan) for k in ("p_raw", "p_cal", "p_raw_rt", "p_cal_rt")}
+    probs = {k: np.full(len(out), np.nan) for k in ("p_raw", "p_cal", "p_raw_rt", "p_cal_rt", "p_raw_live", "p_cal_live")}
     conds = np.empty(len(out), dtype=object)
+    live = [fr.weather_as_of(seen, r["t"]) for r in out]
     if prob:
         X = pd.DataFrame([out[i]["feats"] for i in prob])
         X_rt = X.assign(rain_mm=0.0, snow_cm=0.0, temp_c=np.nan)  # 실시간 결측 규칙(결정 0011): 비 0·적설 0·기온 NaN
+        wx = [live[i][1] if live[i] else (0.0, None, 0.0) for i in prob]
+        X_live = X.assign(rain_mm=[w[0] for w in wx], snow_cm=[w[2] for w in wx],
+                          temp_c=[np.nan if w[1] is None else w[1] for w in wx])
         c = recalibrate.condition(X).to_numpy()
         p_raw = b.model.predict(_model_frame(X, b))
         p_raw_rt = b.model.predict(_model_frame(X_rt, b))
-        vals = {"p_raw": p_raw, "p_raw_rt": p_raw_rt, "p_cal": _calibrate(b, c, p_raw), "p_cal_rt": _calibrate(b, c, p_raw_rt)}
+        p_raw_live = b.model.predict(_model_frame(X_live, b))
+        vals = {"p_raw": p_raw, "p_raw_rt": p_raw_rt, "p_cal": _calibrate(b, c, p_raw), "p_cal_rt": _calibrate(b, c, p_raw_rt),
+                "p_raw_live": p_raw_live, "p_cal_live": _calibrate(b, c, p_raw_live)}
         idx = np.array(prob)
         for k, v in vals.items():
             assert np.all((v >= 0) & (v <= 1)), f"{k}가 0~1 밖"
@@ -446,6 +456,8 @@ def record(lines, bundle, service_date):
             "p_raw": probs["p_raw"][i], "p_cal": probs["p_cal"][i],
             "te_b1": f.get("te_b1", np.nan) if ok else np.nan, "cond": conds[i], "wx_missing": r["wx_missing"],
             "eta_source": e.get("eta_source"), "eta_cell_n": e.get("eta_cell_n"), "eta_min": _num(e.get("eta_min")),
+            "p_raw_live": probs["p_raw_live"][i], "p_cal_live": probs["p_cal_live"][i],
+            "wx_live_hour": live[i][0] if live[i] else None,
         })
     df = pd.DataFrame(rows, columns=RECORD_COLUMNS)
     df = df.astype({"veh": "int64", "trip_no": "int32", "target_stop_id": "int64", "target_stop_index": "int32",
@@ -472,6 +484,7 @@ def record(lines, bundle, service_date):
         "제외 사유별 행 수": dict(Counter(df.status)),
         "날씨 결측 행 수": int((df.wx_missing & (df.status == "예측")).sum()),
         "날씨 결측 행 수(전체)": int(df.wx_missing.sum()),
+        "당일 날씨 없는 확률 행 수": int((df.wx_live_hour.isna() & is_prob).sum()),
         "달력 제외 행 수": int((df.status == "달력 행 없음").sum()),
     }
     return df, summary

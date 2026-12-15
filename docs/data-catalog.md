@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-13 20:51
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-15 22:41
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -23,9 +23,9 @@
 | bronze | `web_event_calendar` | 수도권 교통 사건 달력 (파업·준법투쟁·시위·폭설·수능·정책·고속도로 사고) | 2023-12-21 ~ 2026-12-10(예고) | 1 | 11.5KB | - | 사실 정보만 요약 | 없음 |
 | bronze | `web_university_calendar` | 경기 남부 대학 학사일정 (개강·시험·종강·계절학기) | 2023-03 ~ 2027-01 | 1 | 18.9KB | - | 사실 정보 | 없음 |
 | silver | `calendar_day` | 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건) | 2023-12-01 ~ 2027-12-31 | 1 | 16.0KB | 1,492 | - | 없음 |
-| bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 3 | 30.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
-| bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 174 | 2.4MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
-| bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 1 | 2.4MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 4 | 40.6MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 720 | 9.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API; 기상청 API허브 관측자료는 공공누리 출처표시, 미확인) | 없음 |
+| bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 1 | 9.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
 | gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 54.4KB | 3,085 | - | 없음(차량번호 없음, vehId만) |
 | gold | `live_label` | 실시간 정답 (편당 1행, 화랑공원 도착 전 마지막 승차 정류장 빈자리 ≤ 1, 결정 0017) | 2026-12-10 ~ 2026-12-11 | 2 | 25.4KB | 21 | - | 없음(차량번호 없음, vehId만) |
 | gold | `quality` | 날짜·정류장별 모델 품질 지표(10분 전 예측 대 실시간 정답, F029·결정 0030) | 2026-12-10 ~ 2026-12-11 | 2 | 3.2KB | 2 | - | 없음 |
@@ -195,8 +195,8 @@
 ### `live_raw_pubsub_objects`
 
 - **위치**: `data/lake/raw/pubsub_bus_raw/*/*.jsonl`
-- **형식**: JSONL(메시지 1건 = 1줄, 수집기 원본 줄과 같음)
-- **출처**: gs://transportacle-raw-1/pubsub/bus-raw (구독 bus-raw-archive, 결정 0024)
+- **형식**: JSONL(메시지 1건 = 1줄, 수집기 원본 줄과 같음). 2026-12-15 22:34 KST부터 api=kma_asos 줄(기상청 API허브 수원 119 직전·현재 정시, body는 고정폭 텍스트, 결정 0033)도 섞인다
+- **출처**: gs://transportacle-raw-1/pubsub/bus-raw (구독 bus-raw-archive, 결정 0024; 날씨는 Cloud Run Job weather-job)
 - **다시 받기**: uv run --group model models/predict_daily.py --source pubsub
 
 ### `live_raw_pubsub`
