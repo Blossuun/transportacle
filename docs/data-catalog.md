@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-15 23:49
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-16 00:02
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -24,9 +24,9 @@
 | bronze | `web_university_calendar` | 경기 남부 대학 학사일정 (개강·시험·종강·계절학기) | 2023-03 ~ 2027-01 | 1 | 18.9KB | - | 사실 정보 | 없음 |
 | silver | `calendar_day` | 날짜 참조 표 (공휴일·징검다리·연휴 앞뒤·연말·대학 학기·교통 사건) | 2023-12-01 ~ 2027-12-31 | 1 | 16.0KB | 1,492 | - | 없음 |
 | bronze | `live_raw_vm` | 버킷 원본 (VM 수집을 gcloud로 PC에 가져옴, 날짜별 jsonl) | 미확인(가져오기 뒤 채움) | 4 | 40.6MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
-| bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 720 | 9.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API; 기상청 API허브 관측자료는 공공누리 출처표시, 미확인) | 없음 |
-| bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 1 | 9.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
-| gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 54.4KB | 3,085 | - | 없음(차량번호 없음, vehId만) |
+| bronze | `live_raw_pubsub_objects` | 보관 구독 파일 그대로 (Pub/Sub bus-raw → Cloud Storage, UTC 날짜 폴더, 파일마다 메시지 여러 줄) | 2026-12-13 16:00 이후 | 3480 | 252.2MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API; 기상청 API허브 관측자료는 공공누리 출처표시, 미확인) | 없음 |
+| bronze | `live_raw_pubsub` | 보관 구독 파일을 requested_at(KST) 날짜별로 모은 원본 (재전달 같은 줄은 하나) | 2026-12-13 이후 | 3 | 251.8MB | - | 이용허락범위 제한 없음 (live_raw와 같은 API) | 없음 |
+| gold | `prediction_m2` | 고정 M2 실시간 예측 기록 (노선 × 응답 × 닿은 편당 1행, 확률 또는 제외 사유) | 2026-12-10 ~ 2026-12-11 | 2 | 54.4KB | 3,085 | - | 없음(차량번호 없음, vehId만) |
 | gold | `live_label` | 실시간 정답 (노선·편당 1행, 핵심 정류장 도착 전 마지막 관측 빈자리 ≤ 1, 결정 0017·0034) | 2026-12-10 ~ 2026-12-11 | 2 | 26.5KB | 21 | - | 없음(차량번호 없음, vehId만) |
 | gold | `quality` | 날짜·정류장별 모델 품질 지표(10분 전 예측 대 실시간 정답, F029·결정 0030) | 2026-12-10 ~ 2026-12-11 | 2 | 3.2KB | 2 | - | 없음 |
 
@@ -210,14 +210,16 @@
 
 - **위치**: `data/lake/gold/prediction_m2/service_date=*/rows.parquet`
 - **형식**: parquet
-- **단위**: 응답 × 닿은 편 1행
-- **키**: `pred_at`, `trip_key`
+- **단위**: 노선 × 응답 × 닿은 편 1행. F027c부터 22노선, 노선 순 정렬·노선마다 row group 하나(결정 0035)
+- **키**: `route_id`, `pred_at`, `trip_key`
 - **만드는 명령**: uv run --group model models/predict_daily.py
 - **입력**: `live_raw_vm`, `kma_asos_hourly`, `calendar_day`
 
 | 열 | 뜻 |
 |---|---|
-| `trip_key` | YYYY-MM-DD:veh:trip_no (S-4가 정답과 짝짓는 편 키) |
+| `route_id` | 경기도 API routeId (F027c) |
+| `trip_key` | 3103은 YYYY-MM-DD:veh:trip_no, 다른 노선은 YYYY-MM-DD:route:veh:trip_no (live_label과 같은 편 키) |
+| `target_stop_id, target_stop_index` | 노선별 핵심 정류장(stop_map.json routes[r].key_stop·key_index) |
 | `status` | 예측 또는 제외 사유 |
 | `p_raw_rt, p_cal_rt` | 날씨를 실시간 결측 규칙으로 채운 확률(S-5 판정) |
 | `p_raw, p_cal` | 관측 날씨로 낸 확률(참고) |

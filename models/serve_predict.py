@@ -11,7 +11,7 @@ raw 파일의 위치 응답을 시간순으로 읽어 편 상태를 만들고, �
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, namedtuple
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +39,19 @@ MIN_ETA, MAX_ETA = 5, 45
 MIN_ETA_N = 5  # ETA 칸 최소 표본(결정 0018). 칸 n이 이보다 작으면 대체한다
 ETA_NEIGHBOR = (10, 20, 30)  # 대체 단계: 같은 정류장의 slot ± d분 칸(d 순서대로)
 ROUTE = int(ROUTE_ID)
+Target = namedtuple("Target", "route stop idx")  # 노선, 핵심 정류장 stationId, silver stop_index(F027c)
+MAIN_TARGET = Target(ROUTE, TARGET_ID, TARGET)
+
+
+def route_targets():
+    """노선 → (정류장 → stop_index, Target). stop_map.json routes(build_stop_map, F027b의 key_stop). 3103은 기존 top-level stops."""
+    m = json.loads(STOP_MAP.read_text(encoding="utf-8"))
+    out = {int(r): ({int(k): i for k, i in v["stops"].items()}, Target(int(r), int(v["key_stop"]), int(v["key_index"])))
+           for r, v in (m.get("routes") or {}).items() if "key_stop" in v}
+    if ROUTE in out and out[ROUTE][1] != MAIN_TARGET:
+        raise ValueError(f"stop_map 3103 핵심 정류장 {out[ROUTE][1]}이 {MAIN_TARGET}과 다름")
+    out[ROUTE] = ({int(sid): idx for sid, idx in m["stops"].items()}, MAIN_TARGET)
+    return out
 
 
 class Bundle:
@@ -50,31 +63,34 @@ class Bundle:
         self.cats = self.meta["categorical"]
         self.model = lgb.Booster(model_file=str(MODEL_DIR / "model.txt"))
         self.g = json.loads((MODEL_DIR / "encodings.json").read_text(encoding="utf-8"))["prior"]
+        if not STOP_MAP.exists():
+            raise FileNotFoundError(f"{STOP_MAP} 없음. uv run models/build_stop_map.py 로 만든다")
+        self.routes = route_targets()  # 노선 → (정류장 → stop_index, Target)
+        self.stop_map = self.routes[ROUTE][0]
         self.te = {}
         for name, keys in fr.TE_KEYS.items():
             cols = [k.strip() for k in keys.split(",")]
-            # 서빙이 조회하는 te 키는 모두 목표 정류장 키라 그 행만 읽는다(설계 0012 S-3a-2, F009)
-            filters = [("stop_id", "==", TARGET_ID)] + ([("route_id", "==", ROUTE)] if "route_id" in cols else [])
+            # 서빙이 조회하는 te 키는 모두 노선별 목표 정류장 키라 그 행만 읽는다(설계 0012 S-3a-2, F009, F027c)
+            filters = [("stop_id", "in", sorted({tg.stop for _, tg in self.routes.values()}))]
+            filters += [("route_id", "in", sorted(self.routes))] if "route_id" in cols else []
             df = pd.read_parquet(MODEL_DIR / f"{name}.parquet", filters=filters)
             self.te[name] = {tuple(k): (int(n), float(p)) for *k, n, p in
                              zip(*[df[c] for c in cols], df["n"], df["pos"])}
         cap = pd.read_parquet(MODEL_DIR / "cap.parquet")
         self.cap = dict(zip(cap.vehicle_key.astype(int), cap.cap.astype(float)))
         eta = pd.read_parquet(MODEL_DIR / "eta.parquet")
-        self.eta = {(int(s), str(t)): (float(m), int(n)) for s, t, m, n in
-                    zip(eta.stop_index, eta.slot, eta.eta_min, eta.n)}  # (정류장, 칸) -> (분 중앙값, 표본 n)
-        self.eta_stop = {}  # 정류장 -> n >= MIN_ETA_N 칸 분 값들의 중앙값(대체 마지막 단계)
-        for s in {k[0] for k in self.eta}:
-            vals = [m for (ss, _), (m, n) in self.eta.items() if ss == s and n >= MIN_ETA_N]
-            if vals:
-                self.eta_stop[s] = float(np.median(vals))
+        route_ids = eta.route_id if "route_id" in eta.columns else [ROUTE] * len(eta)  # F027c 전 표는 3103만
+        self.eta = {(int(r), int(s), str(t)): (float(m), int(n)) for r, s, t, m, n in
+                    zip(route_ids, eta.stop_index, eta.slot, eta.eta_min, eta.n)}  # (노선, 정류장, 칸) -> (분 중앙값, 표본 n)
+        vals = {}  # (노선, 정류장) -> n >= MIN_ETA_N 칸 분 값들
+        for (r, s, _), (m, n) in self.eta.items():
+            if n >= MIN_ETA_N:
+                vals.setdefault((r, s), []).append(m)
+        self.eta_stop = {k: float(np.median(v)) for k, v in vals.items()}  # 대체 마지막 단계
         cal = duckdb.sql(f"SELECT * FROM read_parquet('{CALENDAR}')").df()
         cal["date"] = pd.to_datetime(cal["date"]).dt.date
         self.cal = {r["date"]: r for r in cal.to_dict("records")}
         self.weather = {tm: (rn, ta, snow) for tm, rn, ta, snow in fr.load_weather()}
-        if not STOP_MAP.exists():
-            raise FileNotFoundError(f"{STOP_MAP} 없음. uv run models/build_stop_map.py 로 만든다")
-        self.stop_map = {int(sid): idx for sid, idx in json.loads(STOP_MAP.read_text(encoding="utf-8"))["stops"].items()}
         seed = pd.read_parquet(MODEL_DIR / "recalib_seed.parquet")
         self.seed = seed
         self._iso = {}
@@ -172,11 +188,11 @@ def _hhmm(m):
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
-def eta_lookup(b, idx, t):
+def eta_lookup(b, idx, t, route=ROUTE):
     """서빙 ETA 조회(결정 0018). 반환: (eta_source, 원래 칸 n, 고른 ETA 분 또는 None).
     칸(n >= MIN_ETA_N) -> 같은 정류장 ±10·±20·±30분 칸(n >= MIN_ETA_N, 양쪽이면 평균) -> 같은 정류장 칸 값 중앙값 -> 없음."""
     slot = fr.slot_of(t)
-    cell = b.eta.get((idx, slot))
+    cell = b.eta.get((route, idx, slot))
     cell_n = cell[1] if cell else 0
     if cell and cell[1] >= MIN_ETA_N:
         return "칸", cell_n, cell[0]
@@ -184,13 +200,13 @@ def eta_lookup(b, idx, t):
     for d in ETA_NEIGHBOR:
         vals = []
         for mm in (m - d, m + d):
-            c = b.eta.get((idx, _hhmm(mm))) if 0 <= mm < 1440 else None
+            c = b.eta.get((route, idx, _hhmm(mm))) if 0 <= mm < 1440 else None
             if c and c[1] >= MIN_ETA_N:
                 vals.append(c[0])
         if vals:
             return f"인접{d}", cell_n, float(np.mean(vals))
-    if idx in b.eta_stop:
-        return "정류장", cell_n, b.eta_stop[idx]
+    if (route, idx) in b.eta_stop:
+        return "정류장", cell_n, b.eta_stop[(route, idx)]
     return "없음", cell_n, None
 
 
@@ -207,7 +223,10 @@ def start_rule(route=ROUTE_ID):
 class Replay:
     def __init__(self, bundle, every=False, route=ROUTE_ID):
         self.b = bundle
+        self.route = int(route)
         self.start_stops, self.front_max_seq = start_rule(route)
+        routes = getattr(bundle, "routes", None)  # 정답 전용 번들(live_label)은 정류장 매핑만 있고 목표는 스스로 판정한다
+        self.stops, self.target = routes[self.route] if routes else (bundle.stop_map, MAIN_TARGET)
         self.every = every  # True면 응답마다 닿은 편 전부를 판정한다(record). 기본값은 편당 첫 예측 1회(serve)
         self.cur = {}
         self.trips = []
@@ -231,13 +250,13 @@ class Replay:
                 self.cur[veh] = trip
             elif seq > trip.seq:
                 trip.seq = seq
-            idx = self.b.stop_map.get(sid) if sid is not None else None
+            idx = self.stops.get(sid) if sid is not None else None
             if idx is not None:
                 trip.obs[idx] = seq
                 if remain is not None:
                     trip.seat[idx] = remain
-                trip.target_seen |= idx == TARGET
-                trip.passed |= idx >= TARGET
+                trip.target_seen |= idx == self.target.idx
+                trip.passed |= idx >= self.target.idx
             if trip.start is None and sid in self.start_stops and is_front_start(trip.first_seq, self.front_max_seq):
                 trip.start = t
             touched[veh] = (trip, idx, seq)
@@ -267,24 +286,24 @@ class Replay:
             return "현재 정류장 미매핑", None
         if trip.passed:
             return "목표 정류장 통과", None
-        src, cell_n, eta = eta_lookup(b, idx, t)
+        src, cell_n, eta = eta_lookup(b, idx, t, self.route)
         self.eta_info = {"eta_source": src, "eta_cell_n": cell_n, "eta_min": eta}
         if eta is None:
             return "ETA 키 없음", None
         if eta > MAX_ETA:
             return "ETA 45분 초과", None
-        feats, why = features_at(b, trip, max(MIN_ETA, eta), wx_time=t)
+        feats, why = features_at(b, trip, max(MIN_ETA, eta), wx_time=t, target=self.target)
         return (None, feats) if feats is not None else (why, None)
 
 
-def features_at(b, trip, lead, wx_time):
+def features_at(b, trip, lead, wx_time, target=MAIN_TARGET):
     """편 상태와 도착까지 남은 분(lead)으로 특징 27개를 만든다. 제외 판정은 하지 않는다. 사유가 있으면 (None, 사유).
-    wx_time: 날씨를 고를 시각(서빙은 수신 시각, 5-3a-4 비교는 도착 시각)."""
-    known = [(i, trip.seat[i]) for i, s in trip.obs.items() if s < trip.seq and i < TARGET and i in trip.seat]
+    wx_time: 날씨를 고를 시각(서빙은 수신 시각, 5-3a-4 비교는 도착 시각). target: 노선·목표 정류장(F027c)."""
+    known = [(i, trip.seat[i]) for i, s in trip.obs.items() if s < trip.seq and i < target.idx and i in trip.seat]
     if not known:
         return None, "확정 정류장 없음"
     last_i, seat_lead = max(known)
-    rem_lead = TARGET - last_i - 1
+    rem_lead = target.idx - last_i - 1
     veh = trip.veh
     if veh not in b.cap:
         return None, "cap 없음"
@@ -299,7 +318,7 @@ def features_at(b, trip, lead, wx_time):
     ev_transit = bool(cal["ev_bus_strike"] or cal["ev_subway_disruption"] or cal["ev_rail_disruption"])
     rain, temp, snow = b.weather.get(fr.weather_hour_key(wx_time), (0.0, None, 0.0))
     feats = {
-        "start_min": float(fr.start_min_of(trip.start)), "stop_index": float(TARGET),
+        "start_min": float(fr.start_min_of(trip.start)), "stop_index": float(target.idx),
         "univ_week": _num(cal["univ_week"]), "is_bridge": float(cal["is_bridge"]),
         "is_labor_day": float(cal["is_labor_day"]), "is_year_end": float(cal["is_year_end"]),
         "days_before_break": float(fr.BREAK_DEFAULT if _na(days_before) else days_before),
@@ -309,8 +328,8 @@ def features_at(b, trip, lead, wx_time):
         "cap": float(b.cap[veh]), "seat_lead": float(seat_lead), "rem_lead": float(rem_lead),
         "lead_min": float(lead), "dtype": dtype, "univ_state": univ_state,
     }
-    keys = {"te_l0": (ROUTE, TARGET_ID), "te_b0": (ROUTE, TARGET_ID, slot),
-            "te_b1": (ROUTE, TARGET_ID, slot, dtype), "te_stop": (TARGET_ID, slot)}
+    r, sid = target.route, target.stop
+    keys = {"te_l0": (r, sid), "te_b0": (r, sid, slot), "te_b1": (r, sid, slot, dtype), "te_stop": (sid, slot)}
     for name, key in keys.items():
         n, pos = b.te[name].get(key, (0, 0.0))
         feats[name] = fr.te_value(pos, n, b.g)
@@ -399,23 +418,24 @@ def _calibrate(b, conds, p):
     return out
 
 
-RECORD_COLUMNS = ["service_date", "pred_at", "veh", "trip_no", "trip_key", "trip_start", "target_stop_id",
+RECORD_COLUMNS = ["service_date", "route_id", "pred_at", "veh", "trip_no", "trip_key", "trip_start", "target_stop_id",
                   "target_stop_index", "cur_stop_index", "station_seq", "status", "lead_min", "seat_lead", "rem_lead",
                   "p_raw_rt", "p_cal_rt", "p_raw", "p_cal", "te_b1", "cond", "wx_missing",
                   "eta_source", "eta_cell_n", "eta_min",  # ETA 조회 출처·칸 n·고른 ETA(결정 0018, 설계 0009)
                   "p_raw_live", "p_cal_live", "wx_live_hour"]  # 그 시각까지 받은 당일 날씨로 낸 확률(F011, 결정 0033)
 
 
-def record(lines, bundle, service_date):
-    """하루 원본을 응답마다 재생해 (응답 × 닿은 편)당 한 행을 만든다(설계 0007 선택 6·10, 열 표).
+def record(lines, bundle, service_date, route=ROUTE):
+    """하루 원본을 응답마다 재생해 (응답 × 닿은 편)당 한 행을 만든다(설계 0007 선택 6·10, 열 표). route: 노선(F027c).
     행은 확률("예측") 또는 제외 사유다. 확률은 관측 날씨 값(p_raw·p_cal)과 날씨를 결측 규칙으로 바꾼 값(p_raw_rt·p_cal_rt)을 둘 다 낸다.
     p_*_live: 원본의 날씨 줄(api=kma_asos)에서 그 수신 시각까지 받은 날씨(fr.weather_as_of), 없으면 결측 규칙. 서빙이 보여 주는 값.
     정답(y)은 넣지 않는다. 반환: (rows DataFrame, 요약 dict)."""
     b = bundle
     lines = list(lines)
     seen = fr.live_weather(lines)
-    recs, stats = responses(lines)
-    rep = Replay(b, every=True)
+    recs, stats = responses(lines, route=route)
+    rep = Replay(b, every=True, route=route)
+    tg = rep.target
     out = []  # 행마다 dict (feats는 확률 계산 뒤 지운다)
     resp_bus = resp_rec = resp_prob = 0
     for resp_no, (t, buses) in enumerate(recs):
@@ -455,10 +475,11 @@ def record(lines, bundle, service_date):
         trip, f, ok = r["trip"], r["feats"] or {}, r["status"] == "예측"
         e = r["eta"] or {}  # ETA 조회를 한 행만 값이 있다(편 미관측·매핑 실패 등 조회 전 제외는 null)
         rows.append({
-            "service_date": service_date, "pred_at": r["t"].astimezone(UTC), "veh": trip.veh, "trip_no": trip.no,
-            "trip_key": f"{service_date.isoformat()}:{trip.veh}:{trip.no}",
+            "service_date": service_date, "route_id": tg.route, "pred_at": r["t"].astimezone(UTC), "veh": trip.veh,
+            "trip_no": trip.no, "trip_key": (f"{service_date.isoformat()}:{trip.veh}:{trip.no}" if tg.route == ROUTE  # live_label과 같은 키
+                                             else f"{service_date.isoformat()}:{tg.route}:{trip.veh}:{trip.no}"),
             "trip_start": trip.start.astimezone(UTC) if trip.start else None,
-            "target_stop_id": TARGET_ID, "target_stop_index": TARGET, "cur_stop_index": r["idx"],
+            "target_stop_id": tg.stop, "target_stop_index": tg.idx, "cur_stop_index": r["idx"],
             "station_seq": r["seq"], "status": r["status"],
             "lead_min": f.get("lead_min") if ok else np.nan, "seat_lead": f.get("seat_lead") if ok else np.nan,
             "rem_lead": f.get("rem_lead") if ok else np.nan,
@@ -470,7 +491,7 @@ def record(lines, bundle, service_date):
             "wx_live_hour": live[i][0] if live[i] else None,
         })
     df = pd.DataFrame(rows, columns=RECORD_COLUMNS)
-    df = df.astype({"veh": "int64", "trip_no": "int32", "target_stop_id": "int64", "target_stop_index": "int32",
+    df = df.astype({"route_id": "int64", "veh": "int64", "trip_no": "int32", "target_stop_id": "int64", "target_stop_index": "int32",
                     "station_seq": "int32", "cur_stop_index": "Int32", "wx_missing": bool, "eta_cell_n": "Int32"})
     looked = df.eta_source.notna()  # ETA 조회를 한 행
     alt = looked & ~df.eta_source.isin(["칸", "없음"])  # 대체 행(결정 0018 선택 3·5)
@@ -498,6 +519,21 @@ def record(lines, bundle, service_date):
         "달력 제외 행 수": int((df.status == "달력 행 없음").sum()),
     }
     return df, summary
+
+
+def record_routes(lines, bundle, service_date):
+    """하루 원본을 노선마다 record()로 처리한다(F027c). 반환: ({노선: rows}, {노선: 요약}).
+    3103이 실패하면 예외를 그대로 올린다. 다른 노선은 실패해도 나머지를 계속하고 요약에 {"실패": 사유}를 남긴다."""
+    lines = list(lines)
+    frames, summaries = {}, {}
+    for route in sorted(bundle.routes):
+        try:
+            frames[route], summaries[route] = record(lines, bundle, service_date, route)
+        except Exception as e:
+            if route == ROUTE:
+                raise
+            summaries[route] = {"실패": f"{type(e).__name__}: {e}"}
+    return frames, summaries
 
 
 def main():

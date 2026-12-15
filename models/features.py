@@ -4,6 +4,7 @@
     uv run models/features.py window val     # 1~6월 학습 / 7~8월 평가
     uv run models/features.py window test    # 1~8월 학습 / 9~10월 평가
     uv run models/features.py window full    # 최종 모델(3-6): 1~10월 전체 학습, 평가 없음. 실시간용 조회표도 저장
+    uv run models/features.py eta            # ETA 조회표(노선별 핵심 정류장)만 다시 만든다
 
 - 정답 y: 정류장에 왔을 때 빈자리(직전까지 마지막 카드 태그 값) 1석 이하 (결정 0006과 같음). seat_before는 빈자리 수 예측 후보용.
 - 과거 만석률 특징(te_*)은 학습 기간에서만 계산한다. 학습 행은 날짜를 5묶음(compare.FOLD_SQL)으로 나눠 자기 묶음을 뺀 값을 쓴다(정답 누출 방지).
@@ -26,6 +27,7 @@ CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
 BASE = WORK / "features_base.parquet"
 WINDOWS = {"val": ("2026-07-01", "2026-08-31"), "test": ("2026-09-01", "2026-10-31"),
            "full": ("2026-11-01", "2026-10-31")}  # 평가 시작이 끝보다 뒤 = 모든 행이 학습
+STOP_MAP = ROOT / "data/lake/gold/serving/stop_map.json"  # 노선별 핵심 정류장(build_stop_map)
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"  # 최종 모델 산출물(Git 제외: 차량ID별 좌석 수 포함)
 SAMPLE_TRAIN = 4_000_000
 SMOOTH, CANDIDATE = fr.SMOOTH, fr.CANDIDATE
@@ -70,16 +72,19 @@ def build_base(con):
 
 
 def build_eta(con):
-    """실시간용 ETA 조회표(설계 0002 (4)·선택 3): 정류장 stop_index·도착 10분 칸(KST)별, 목표 정류장 도착까지 걸린 분의 중앙값.
-    1~10월 silver 전체. 목표 정류장에 도착한 편만 센다."""
+    """실시간용 ETA 조회표(설계 0002 (4)·선택 3): 노선·정류장 stop_index·도착 10분 칸(KST)별, 목표 정류장 도착까지 걸린 분의 중앙값.
+    1~10월 silver 전체. 목표는 노선별 핵심 정류장(stop_map.json routes[r].key_index, F027c). 목표 정류장에 도착한 편만 센다."""
+    routes = json.loads(STOP_MAP.read_text(encoding="utf-8"))["routes"]
+    keys = ", ".join(f"({int(r)}, {int(v['key_index'])})" for r, v in sorted(routes.items()))
     con.execute(f"""COPY (
-      WITH tgt AS (SELECT trip_key, arrival_time AS tarr FROM read_parquet('{VISITS}')
-                   WHERE route_id = {fr.ROUTE_ID} AND stop_index = {fr.TARGET_STOP_INDEX})
-      SELECT v.stop_index, {fr.slot_sql("v.arrival_time")} AS slot,
+      WITH k(route_id, key_index) AS (VALUES {keys}),
+      tgt AS (SELECT v.route_id, v.trip_key, v.arrival_time AS tarr FROM read_parquet('{VISITS}') v
+              JOIN k ON v.route_id = k.route_id AND v.stop_index = k.key_index)
+      SELECT v.route_id, v.stop_index, {fr.slot_sql("v.arrival_time")} AS slot,
              median(date_diff('second', v.arrival_time, t.tarr) / 60.0) AS eta_min, count(*) AS n
-      FROM read_parquet('{VISITS}') v JOIN tgt t USING (trip_key)
-      WHERE v.route_id = {fr.ROUTE_ID} AND v.stop_index < {fr.TARGET_STOP_INDEX} AND v.arrival_time < t.tarr
-      GROUP BY ALL
+      FROM read_parquet('{VISITS}') v JOIN tgt t USING (route_id, trip_key) JOIN k USING (route_id)
+      WHERE v.stop_index < k.key_index AND v.arrival_time < t.tarr
+      GROUP BY ALL ORDER BY ALL
     ) TO '{(MODEL_DIR / 'eta.parquet').as_posix()}' (FORMAT parquet)""")
 
 
@@ -135,6 +140,10 @@ def main():
     if sys.argv[1] == "base":
         build_base(con)
         print(con.execute(f"SELECT count(*), min(service_date), max(service_date) FROM read_parquet('{BASE.as_posix()}')").fetchall())
+    elif sys.argv[1] == "eta":  # ETA 조회표만 다시 만든다(window full 안에서도 만든다)
+        build_eta(con)
+        print(con.execute(f"""SELECT route_id, count(*), sum(n), count(*) FILTER (WHERE n < 5)
+                              FROM read_parquet('{(MODEL_DIR / 'eta.parquet').as_posix()}') GROUP BY 1 ORDER BY 1""").fetchall())
     else:
         build_window(con, sys.argv[2])
 

@@ -2,6 +2,12 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-16 — F027c 통과: 노선별 ETA·다노선 예측 기록(결정 0035)
+- 사용자 선택: ETA는 eta.parquet에 route_id(A), 저장은 "한 파일, 노선 순 정렬·노선마다 row group"(C), 테이블 형식(D)은 나중 → F036 추가(사용자 승인).
+- 바꾼 것: `models/features.py`(build_eta 노선별 핵심 정류장, `features.py eta` 명령), `models/serve_predict.py`(Target·route_targets, Bundle te·ETA 노선 키, Replay·features_at·record 노선 인자, route_id 열, record_routes), `models/predict_daily.py`(노선별 row group 쓰기, summary 노선별·실패 노선), `catalog/datasets.yaml`.
+- 검증: ETA 54,478행·빈 칸 0%, 3103 1,249행 옛 표와 같음(`features.py eta` 1분). 12-14·15 Pub/Sub 원본(252MB 받음): 22노선 모두 성공, 행 100,392·102,677, 확률 12,814·12,929, 하루 약 20초, row group 22개 각 한 노선. 3103 행은 옛 코드와 모든 열 같음. serving_parity 이전과 같음(seat_lead 8·rem_lead 9, #49 유형). 시험 35 OK, ruff 기존 9건만.
+- 배포 안 함: 서빙·배치 VM은 옛 코드·옛 eta. 새 eta를 옛 코드가 읽으면 3103 ETA가 섞이므로 코드·eta·stop_map을 함께 올려야 한다(F027d). 로컬 gold prediction_m2(12-10·11)는 다시 만들지 않았다. 다음: F027d.
+
 ## 2026-12-15 — F027b 통과: 다노선 정답(결정 0034)
 - 사용자 선택: 앞 값 구간 "핵심 정류장 앞 3개", 출력 "한 파일 + route_id", 핵심 정류장은 targets.json key_stops → stop_map.json. 가상 지점은 처음 "실제 정류장만" → 편향 발견 → "다 테스트해서 보완" → V3(구간 하한은 실제 정류장 3개, 앞 값은 그 안 가장 늦은 관측).
 - 바꾼 것: `collector/targets.json`(key_stops 22), `models/build_stop_map.py`(key_stop·key_index·key_seq·board_min_seq, 3103 25·34·31 검사), `models/serve_predict.py`(responses·Replay route 인자), `models/live_label.py`(노선별 판정, route_id, `--raw-dir`, 예측 기록 없으면 has_prediction=False), `models/serve_live.py`(기록 화면 3103만: 9100·3202도 화랑공원 목표).

@@ -5,7 +5,9 @@
 - 가져오기: `gcloud storage rsync`로 gs://transportacle-raw-1/raw → data/lake/raw/live_vm (사용자 계정 로그인 필요).
 - 날씨: fetch_history.py weather --end <어제>를 부르되, 수원(119) 연도 파일을 사본으로 보관하고 새 파일과 대조한다.
   대조가 실패하면 사본으로 되돌리고 종료 코드 1. 예측은 하지 않는다.
-- 기록: serve_predict.record()가 응답마다 편 행을 만들고 data/lake/gold/prediction_m2/service_date=YYYY-MM-DD/에 저장한다.
+- 기록: serve_predict.record_routes()가 노선마다 응답별 편 행을 만들고 data/lake/gold/prediction_m2/service_date=YYYY-MM-DD/rows.parquet에
+  노선 순으로 저장한다. 노선마다 row group 하나라 route_id 조건으로 읽으면 다른 노선을 건너뛴다(F027c).
+  summary.json 최상위는 3103 요약(대조·Dagster가 읽음), "노선별"에 노선마다 행 수·제외 사유.
   summary.json이 마지막에 써지며, 처리 여부 판정은 이 파일만 본다.
 """
 import argparse
@@ -19,6 +21,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -211,23 +215,44 @@ def calendar_days():
     return {r[0] for r in rows}
 
 
+def write_routes(frames, path):
+    """노선 순으로 붙여 노선마다 row group 하나로 쓴다(임시 파일 → 교체)."""
+    order = [r for r in sorted(frames) if len(frames[r])]
+    table = pa.Table.from_pandas(sp.pd.concat([frames[r] for r in order], ignore_index=True), preserve_index=False)
+    tmp = path.with_name(path.name + ".tmp")
+    with pq.ParquetWriter(tmp, table.schema) as w:
+        start = 0
+        for r in order:
+            n = len(frames[r])
+            w.write_table(table.slice(start, n), row_group_size=n)
+            start += n
+    os.replace(tmp, path)
+
+
+def route_summary(summaries):
+    keys = ("행 수", "확률 행 수", "편 수", "제외 사유별 행 수", "ETA 출처별 확률 행 수")
+    return {str(r): ({k: s[k] for k in keys} if "실패" not in s else s) for r, s in sorted(summaries.items())}
+
+
 def process(d, raw, out_root, bundle, weather_info):
     lines, quality = tl.drop_duplicate_polls(raw.read_text(encoding="utf-8").splitlines())  # 원본은 그대로(S-4a)
-    df, summ = sp.record(lines, bundle, d)
+    frames, summaries = sp.record_routes(lines, bundle, d)
+    summ = summaries[sp.ROUTE]
     out = out_root / f"service_date={d.isoformat()}"
     out.mkdir(parents=True, exist_ok=True)
     summary = out / "summary.json"
     if summary.exists():
         summary.unlink()  # 다시 처리할 때: 행 파일을 바꾸는 동안 처리 끝으로 남지 않게
-    tmp = out / "rows.parquet.tmp"
-    df.to_parquet(tmp, index=False)
-    os.replace(tmp, out / "rows.parquet")
+    write_routes(frames, out / "rows.parquet")
+    failed = sorted(str(r) for r, s in summaries.items() if "실패" in s)
     result = {"service_date": d.isoformat(), "raw_file": rel(raw),
-              "raw_sha256": sha256(raw), "model_sha256": sha256(MODEL_FILE), "원본 품질": quality, **summ, "날씨 갱신": weather_info}
+              "raw_sha256": sha256(raw), "model_sha256": sha256(MODEL_FILE), "원본 품질": quality, **summ, "날씨 갱신": weather_info,
+              "전체 행 수": sum(len(f) for f in frames.values()), "실패 노선": failed, "노선별": route_summary(summaries)}
     save_result(summary, result, inputs=[raw, MODEL_FILE])
     print(f"{d} 버스 응답 {summ['버스 응답 수']}, 기록 응답 {summ['기록 응답 수']}, "
           f"확률 행 있는 응답 {summ['확률 행 있는 응답 수']}, 행 {summ['행 수']}, 확률 행 {summ['확률 행 수']}, "
-          f"편 {summ['편 수']}, 날씨 결측 {summ['날씨 결측 행 수']}, 달력 제외 {summ['달력 제외 행 수']}", flush=True)
+          f"편 {summ['편 수']}, 날씨 결측 {summ['날씨 결측 행 수']}, 달력 제외 {summ['달력 제외 행 수']}; "
+          f"전 노선 {len(frames)}개 행 {result['전체 행 수']}, 실패 노선 {failed}", flush=True)
     return result
 
 

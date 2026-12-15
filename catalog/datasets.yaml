@@ -253,16 +253,18 @@ datasets:
 
   - id: prediction_m2
     layer: gold
-    title: 고정 M2 실시간 예측 기록 (응답 × 닿은 편당 1행, 확률 또는 제외 사유)
+    title: 고정 M2 실시간 예측 기록 (노선 × 응답 × 닿은 편당 1행, 확률 또는 제외 사유)
     path: data/lake/gold/prediction_m2/service_date=*/rows.parquet
     format: parquet
-    grain: 응답 × 닿은 편 1행
-    keys: [pred_at, trip_key]
+    grain: 노선 × 응답 × 닿은 편 1행. F027c부터 22노선, 노선 순 정렬·노선마다 row group 하나(결정 0035)
+    keys: [route_id, pred_at, trip_key]
     time_column: service_date
     produced_by: uv run --group model models/predict_daily.py
     inputs: [live_raw_vm, kma_asos_hourly, calendar_day]
     columns:
-      trip_key: YYYY-MM-DD:veh:trip_no (S-4가 정답과 짝짓는 편 키)
+      route_id: 경기도 API routeId (F027c)
+      trip_key: 3103은 YYYY-MM-DD:veh:trip_no, 다른 노선은 YYYY-MM-DD:route:veh:trip_no (live_label과 같은 편 키)
+      target_stop_id, target_stop_index: 노선별 핵심 정류장(stop_map.json routes[r].key_stop·key_index)
       status: 예측 또는 제외 사유
       p_raw_rt, p_cal_rt: 날씨를 실시간 결측 규칙으로 채운 확률(S-5 판정)
       p_raw, p_cal: 관측 날씨로 낸 확률(참고)
