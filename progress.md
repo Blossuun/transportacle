@@ -2,6 +2,13 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-15 22:45 — 수집 뒤 점검(예약 작업, 12-14·12-15)
+- F026 통과: 다노선 원본(수집기 VM `data/raw_multi`) 12-14·15 모두 12,960줄, 대상 36개(위치 21·도착 15) 각 360, 상태 200·resultCode 0. 3103 원본 720(위치·도착 각 360, 12-13과 같음). Pub/Sub 보관본(`gs://transportacle-raw-1/pubsub/bus-raw/날짜/`)도 대상 38개(3103 포함) 각 360분. 요청 수(`logs/collect*/날짜.jsonl` request·attempts): 위치 7,920·7,922(79.2%), 도착 5,760·5,761(57.6%) ≤ 80%. unittest 35개 OK. 1단계는 --once 발행 시험 대신 --daily(같은 collect_once 매 분)로 노선마다 로컬·Pub/Sub 확인.
+- F034 미통과: serving_lag_s 12-14·15 16:01~22:00 KST 각 360점(평균 1.5·1.6초), batch_events RUN_SUCCESS·raw_vs_prediction passed가 12-14·15 22:39~22:40 KST 1건씩. 공개 대시보드(2일 창)에서 VM 메모리가 한 줄(범례 `{{metric.label.instance_name}}`)로 세 VM 구분 안 됨, 서빙 오류 패널 "No data"(오류 0건이라 시계열 없음) → 2단계 미충족(troubleshooting #140).
+- F010·F029: 12-13·14·15 일정 실행(`dagster/schedule_name=daily_batch_schedule`, 수동 실행은 12-13 11:51 UTC 뒤 없음) SUCCESS, 버킷 lake/gold prediction_m2·live_label·quality 날짜마다 생김. 버스 응답 수 = 기록 응답 수 = 360(VM 3103 위치 360과 같음). quality 행 12-13~15 대시보드 표에 보임. 무인 3일 연속(5일 차 12-17). 실행 시간 43초 → 9분 16초·9분 36초(다노선 원본 12배).
+- 운영: 세 VM 서비스 NRestarts 0(collector·collector-multi·serving·dagster-daemon·webserver·ops-agent), 12-14 이후 커널 OOM 0. 12-15 다노선 재시도 3건(18:58~18:59 URLError, 2차 성공), Pub/Sub 발행 실패 2건(20:02·20:10 TimeoutError, 즉시 재발행). 보관본 12-15 20:15~20:17 중복 38줄(하류 중복 제거로 예측 영향 없음). 알림 사건 목록은 콘솔 로그인 필요로 미확인, 정책 조건 기준 발화 근거 없음. 다노선 발행 실패는 알림 지표에 안 잡힘(#141).
+- 다음: F034 대시보드 메모리 그룹 키·오류 0 표시 고치고 배포(사용자 승인), 다노선 지표 필터 보강(#141), 12-17 뒤 F010 3·4단계 판정. F027 착수 가능(다노선 원본 2일치 있음).
+
 ## 2026-12-13 23:45 — F025 통과, F011 2단계, F034 Ops Agent
 - F025: 도착 API 오늘 1,100건 모두 정상 → 계획 호출 수가 10,000의 80% 이하(위치 79%, 도착 58%). passes true.
 - F011 2단계: API허브 시간자료 = 학습 ASOS(960시간 같음). 다음: 서빙에 당일 날씨 붙이기.

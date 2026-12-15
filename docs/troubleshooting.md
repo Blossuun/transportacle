@@ -6,6 +6,8 @@
 
 | # | 날짜 | 문제 | 원인 | 조치와 배운 점 | 상태 |
 |---|---|---|---|---|---|
+| 141 | 2026-12-15 | 다노선 수집기 Pub/Sub 발행 실패 2건(20:02·20:10 KST, `TimeoutError: The read operation timed out`)이 `pubsub_publish_failed` 지표에 0으로 잡힘 | 로그 지표 필터가 `log_id("collector_json")`(3103)만 봄. 다노선 로그는 `collector_multi_json`. 재시도 실패·API 4xx 지표·알림도 같은 필터(추정, collector_retry_failures·P1 API 4xx) | 미조치(예약 점검은 인프라 변경 금지). 다음: 세 지표 필터에 collector_multi_json 추가 plan·apply(사용자 승인). 이번 2건은 즉시 재발행돼 손실 없음 | ⏳ |
+| 140 | 2026-12-15 | F034 공개 대시보드: VM 메모리 패널이 한 줄(범례 `{{metric.label.instance_name}}`), 서빙 경고·오류 패널 "No data" | Ops Agent 메모리 지표(agent.googleapis.com/memory/percent_used)에는 metric.label.instance_name이 없어 그룹이 하나로 합쳐지고 REDUCE_MAX로 세 VM 중 최대만 보임(추정). serving_errors는 12-14·15 오류 0건이라 시계열 자체가 없음 | 미조치. 다음: 그룹 키를 metadata.system_labels.name(또는 resource.label.instance_id)으로, 오류 패널은 0 채움 또는 "0건" 표시로 고쳐 재배포 뒤 F034 2단계 재확인 | ⏳ |
 | 85 | 12-12 | S-2a 구현 중 `record()`의 확률 행 목록 변수 `prob`을 ETA 요약 값으로 덮어쓸 뻔함, 튜플 언패킹 위치도 바뀌어야 함 | 같은 이름 재사용과 튜플 길이 변경 누락(Claude 실수) | 실행 전에 자체 발견해 `is_prob`로 고치고 언패킹을 `item[3]`로 고침. 실행 뒤 확률 행 수 175·150과 요약 검산으로 확인 | ✅ 해결 |
 | 83 | 12-12 | 구현 담당 스크래치 폴더(`AppData\Local\Temp\claude\...\scratchpad`)의 `struct.py`(이전 세션 파일, 12-12 00:21)가 표준 `struct`를 가려 그 폴더에서 `uv run python`이 `partially initialized module 'struct'`로 실패 | 실행 폴더가 `sys.path[0]`이 되어 같은 이름 파일이 표준 모듈보다 먼저 로드됨 | 빈 폴더 `AppData\Local\Temp\s2a_t0`에서 실행. 가린 파일은 지우지 않음(다른 세션 파일) | ↪️ 우회 |
 | 82 | 12-12 | [S-2a 설계 반려] 설계 0009가 ±30분 대체의 16:30~17:19 공백 메움을 미확인으로 두고 근거(16:20 칸)가 틀렸으며, 대체 ETA와 학습 칸 값의 오차를 재지 않음 | 등급: 중대 | 근거를 16:10·17:10·17:20 칸 실측으로 고치고 leave-one-out MAE(4~9분)와 LEADS 한 단계 위험을 설계·결정에 기록. 재평가 통과(12-12) | ✅ |
