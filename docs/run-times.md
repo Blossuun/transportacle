@@ -62,6 +62,7 @@
 
 | 날짜 | 작업 | 명령 | 규모 | 시간 | 비고 |
 |---|---|---|---|---|---|
+| 12-16 | F027d 다노선 일 배치 12-15 한 파티션 (배치 VM e2-medium) | `f027d_run.sh` → `dagster asset materialize` raw_day~gold_sync | 22노선, 예측 102,677행·정답 885행 | 665초(원본 43초, 예측 약 530초, 정답 50초, 동기화 14초) | cgroup memory.peak 2,263 MiB(페이지 캐시 포함). PC 같은 단계 약 4분 30초 |
 | 12-15 | F011 날씨 효과 prep+run (스팟 VM n2-highmem-16, 128GB) | `run_spot.ps1 -Name f011-wx2` → `wx_effect.py prep && run` | 학습 365만·조기 종료 35만·평가 355만, 학습 2번 | prep 254초, run 407초(학습 98+97초), 명령 전체 673초, VM 약 13분(12:50~13:03 UTC) | PC는 적재만 1,417초. n2-highmem-8(64GB)은 prep 중 exit 137(troubleshooting #136). 입력 업로드 약 90초(약 2GB) |
 | 12-06 | 5-3a-2 특징 표 `window full` (공통화 전) | `models/features.py window full` | 학습 전체 3,998,201행 | 907초 | 최대 12.2GB(`logs/runs` 20261206T225751) |
 | 12-06 | 5-3a-2 특징 표 `window full` (공통화 후) | 같은 명령 | 같음 | 852초 | 최대 12.2GB(`logs/runs` 20261206T231322), 산출물 차이 0 |
