@@ -23,7 +23,8 @@ import collect  # noqa: E402
 
 URL = "https://apihub.kma.go.kr/api/typ01/url/kma_sfctm3.php"
 STN = "119"  # 수원. 학습 ASOS와 같은 관측소
-TIMEOUT = 10  # 하루 범위 조회 0.2초(data-sources 12-13), 두 시각은 더 짧다
+TIMEOUT = 30  # 성공 응답 평균 1.6초지만 첫 시도 25%가 10초 안에 응답 없음(12-16, 실패가 몰려 옴)
+BACKOFF = (10, 20)  # 재시도 전 대기(초). 몰린 지연을 넘기게 간격을 벌린다. 최악 30·3 + 30 = 120초 < 작업 시간 제한
 TRIES = 3
 
 
@@ -54,7 +55,8 @@ def fetch(key, now):
              error=record["error"], elapsed_s=round(time.monotonic() - t0, 3), tm1=params["tm1"], tm2=params["tm2"])
         if record["status"] == 200 or (record["status"] and 400 <= record["status"] < 500):
             break  # 4xx는 다시 해도 같다(키·활용신청)
-        time.sleep(attempt)
+        if attempt < TRIES:
+            time.sleep(BACKOFF[attempt - 1])
     return record
 
 
@@ -84,8 +86,11 @@ def main():
     publish(record)  # 실패해도 예외 없이 보류 파일에 쓴다 → 아래에서 실패로 본다
     published = not pending.exists()
     ok = record["status"] == 200 and published
-    emit("INFO" if ok else "ERROR", "weather_done", status=record["status"], rows=rows, published=published,
-         requested_at=record["requested_at"])
+    # 응답 없음(시간 초과·연결 실패)은 10분 뒤 실행이 직전 정시까지 다시 받아 메운다 → WARNING(알림 안 함, 40분 연속이면 P2).
+    # 키·활용신청(4xx)·5xx·발행 실패는 사람이 볼 일 → ERROR.
+    transient = record["status"] is None and published
+    emit("INFO" if ok else "WARNING" if transient else "ERROR", "weather_done", status=record["status"], rows=rows,
+         published=published, error=record["error"], requested_at=record["requested_at"])
     return 0 if ok else 1
 
 

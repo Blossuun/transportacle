@@ -2,6 +2,9 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-16 — 날씨 수집 오류 메일 정리(사용자 "확인하고 고쳐")
+- 원인: API허브 시간 초과가 몰려 세 번 재시도가 모두 실패한 실행 7/134 → 실행마다 ERROR 알림(troubleshooting #141). 시간 제한·재시도 간격 늘림, 일시 실패는 WARNING, 오류 알림은 stdout ERROR만. weather-2 배포, apply 2 변경, 1회 실행 200.
+
 ## 2026-12-16 — F027c 통과: 노선별 ETA·다노선 예측 기록(결정 0035)
 - 사용자 선택: ETA는 eta.parquet에 route_id(A), 저장은 "한 파일, 노선 순 정렬·노선마다 row group"(C), 테이블 형식(D)은 나중 → F036 추가(사용자 승인).
 - 바꾼 것: `models/features.py`(build_eta 노선별 핵심 정류장, `features.py eta` 명령), `models/serve_predict.py`(Target·route_targets, Bundle te·ETA 노선 키, Replay·features_at·record 노선 인자, route_id 열, record_routes), `models/predict_daily.py`(노선별 row group 쓰기, summary 노선별·실패 노선), `catalog/datasets.yaml`.

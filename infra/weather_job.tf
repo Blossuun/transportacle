@@ -6,7 +6,7 @@
 
 variable "weather_job_image" {
   type    = string
-  default = "us-central1-docker.pkg.dev/transportacle/transportacle/collector:weather-1"
+  default = "us-central1-docker.pkg.dev/transportacle/transportacle/collector:weather-2"
 }
 
 resource "google_project_service" "weather_job" {
@@ -62,7 +62,7 @@ resource "google_cloud_run_v2_job" "weather" {
     template {
       service_account = google_service_account.weather_job.email
       max_retries     = 1
-      timeout         = "120s"
+      timeout         = "300s"
       containers {
         image   = var.weather_job_image
         command = ["python", "collector/weather_job.py"]
@@ -154,7 +154,8 @@ resource "google_monitoring_alert_policy" "weather_error" {
   conditions {
     display_name = "weather-job ERROR 줄"
     condition_matched_log {
-      filter = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"weather-job\" AND severity>=ERROR"
+      # 작업 stdout의 ERROR만(키·4xx·5xx·발행 실패). 일시적 시간 초과는 WARNING이고, 실행 실패 시스템 로그는 세지 않는다(12-16 오류 메일 7건)
+      filter = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"weather-job\" AND log_id(\"run.googleapis.com/stdout\") AND severity>=ERROR"
     }
   }
   alert_strategy {
@@ -164,7 +165,7 @@ resource "google_monitoring_alert_policy" "weather_error" {
     auto_close = "3600s"
   }
   documentation {
-    content   = "날씨 작업 오류(키·활용신청 4xx, 발행 실패, 컨테이너 실패). ${local.runbook}#p2-날씨-수집"
+    content   = "날씨 작업 오류(키·활용신청 4xx, 5xx, 발행 실패). 시간 초과는 여기 오지 않고 40분 연속이면 '성공 없음'으로 온다. ${local.runbook}#p2-날씨-수집"
     mime_type = "text/markdown"
   }
 }
