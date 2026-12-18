@@ -36,12 +36,13 @@
   <section class="next" id="next" hidden>
     <div class="sub">다음 편</div>
     <div class="time" id="next-time">--:--</div>
-    <div>탈 확률 <span class="prob" id="next-prob">--%</span></div>
+    <div id="next-prob-line">탈 확률 <span class="prob" id="next-prob">--%</span></div>
+    <div class="muted" id="next-noprob" hidden>확률 미산출</div>
     <div class="sub" id="next-min"></div>
   </section>
-  <div class="muted" id="empty" hidden>예측할 편이 없습니다.</div>
+  <div class="muted" id="empty" hidden>오는 편이 없습니다.</div>
   <section id="rest"></section>
-  <p class="sub">도착 시각은 평소 소요 시간 기준 추정입니다.</p>
+  <p class="sub">도착 시각은 최근 2주 같은 시간대 실제 소요 기준 추정입니다. 확률은 도착 45분 안쪽 편만 냅니다.</p>
   <section id="hist">
     <h2 id="hist-title">최근 7일 같은 시간대</h2>
     <div class="sub">편별 실제 결과 · <span class="hi">● 탔음</span> <span class="lo">○ 만석</span></div>
@@ -60,22 +61,31 @@ function render(s) {
   const lag = s.as_of ? Math.round((Date.now() - Date.parse(s.as_of)) / 1000) : null;
   const ago = lag == null ? "" : lag < 90 ? `${lag}초 전` : `${Math.round(lag / 60)}분 전`;
   $("asof").textContent = asOf ? `기준 ${asOf} (${ago} 위치)` : "표시할 위치 응답 없음";
-  const pred = (s.trips || []).filter((x) => x.status === "예측" && x.p_board != null);
-  $("next").hidden = pred.length === 0;
-  $("empty").hidden = pred.length !== 0;
+  // 도착 시각이 있는 편은 모두 보인다(확률이 없으면 "확률 미산출"). 시각순
+  const hasP = (x) => x.status === "예측" && x.p_board != null;
+  const shown = (s.trips || []).filter((x) => x.arrive_at).sort((a, b) => a.arrive_at.localeCompare(b.arrive_at));
+  $("next").hidden = shown.length === 0;
+  $("empty").hidden = shown.length !== 0;
   const rest = $("rest");
   rest.replaceChildren();
-  if (pred.length) {
-    const n = pred[0];
+  if (shown.length) {
+    const n = shown[0];
     $("next-time").textContent = hhmm(n.arrive_at);
-    $("next-prob").textContent = pct(n.p_board);
-    $("next-prob").className = "prob " + tone(n.p_board);
-    $("next-min").textContent = n.eta_min != null ? `약 ${Math.round(n.eta_min)}분 뒤` : "";
-    for (const x of pred.slice(1)) {
+    $("next-prob-line").hidden = !hasP(n);
+    $("next-noprob").hidden = hasP(n);
+    if (hasP(n)) {
+      $("next-prob").textContent = pct(n.p_board);
+      $("next-prob").className = "prob " + tone(n.p_board);
+    }
+    const mins = n.arrive_min != null ? n.arrive_min : n.eta_min;
+    $("next-min").textContent = mins != null ? `약 ${Math.round(mins)}분 뒤` : "";
+    for (const x of shown.slice(1)) {
       const row = document.createElement("div");
       row.className = "row";
       const t = document.createElement("span"); t.className = "t"; t.textContent = hhmm(x.arrive_at);
-      const p = document.createElement("span"); p.className = "p " + tone(x.p_board); p.textContent = pct(x.p_board);
+      const p = document.createElement("span");
+      if (hasP(x)) { p.className = "p " + tone(x.p_board); p.textContent = pct(x.p_board); }
+      else { p.className = "p muted"; p.textContent = "확률 미산출"; }
       row.append(t, p);
       rest.append(row);
     }

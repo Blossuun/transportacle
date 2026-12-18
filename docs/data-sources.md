@@ -99,6 +99,10 @@
 출처: [ASOS 시간자료](https://www.data.go.kr/data/15057210/openapi.do), [ASOS 일자료(D-1 명시)](https://www.data.go.kr/data/15059093/openapi.do), [단기예보 조회서비스](https://www.data.go.kr/data/15084084/openapi.do), [AWS 관측](https://www.data.go.kr/data/15057084/openapi.do), [동네예보 활용안내](https://data.kma.go.kr/community/nuriLovePopup.do), API허브 `kma_sfctm2` 형식은 비공식 문서(kma-mcp.readthedocs.io)로만 확인.
 다음: 사용자 신청(API허브 키 또는 단기예보 활용신청) 뒤 같은 시각 학습 ASOS와 기온·강수 차를 잰다(F011 2단계).
 
+## 경기도 도착 API 예측 시간 정확도 (2026-12-16, troubleshooting #144)
+- 화랑공원남편(206000544) 3103 `predictTimeSec1·2`를 실제 도착(위치 API)과 대조, 12-14~16 16~22시 1,754관측: MAE 10.3분, 중앙 −6.3분(이르게 예측). 15분 미만은 MAE 2.5로 쓸 만하고, 그 이상은 자체 ETA 표·최근 실시간 소요보다 나쁨. 기점 대기 차량 예측은 18관측만 있음(MAE 8.3). 근거 `docs/findings.md` 같은 날.
+- 사례 조사(웹, 12-16): 기점(layover) 대기 차량은 고정 체류 대신 다음 운행의 시간표 출발에 묶어 예측하는 것이 권장됨(오픈소스 transitopia 이슈). 정류장 도착 예측은 과거 운행 기록 기반(카카오맵 버스 예상시간표), 기점 출발 간격으로 실제 배차를 구하는 방식(국내 논문). 3103은 시간표 출발 편차가 작아(1~10월 중앙 0.4분) 같은 방향이 맞지만 12월 시간표가 바뀌어 옛 시간표는 틀림.
+
 ## 관련 문서
 
 - 쓸모 판단 근거와 분석 결론: `docs/findings.md`

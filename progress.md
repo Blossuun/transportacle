@@ -1,6 +1,14 @@
 # Progress
 
 새 항목은 맨 위에 추가한다.
+
+## 2026-12-19 01:00 — F037 화면 도착 시각 최근 실측(L)·확률 없는 편 표시, lead_min 실험(결정 0036)
+- 사용자: 사용 평가 → 원인 분석 → "고쳐줘" → "모든 결정은 정확도 기준"(CLAUDE.md·메모리) → "사례·자원으로 찾아" → "확률 영향도 같이" → "진행해".
+- 바꾼 것: `models/eta_recent.py`(새), `models/live_label.py`(eta_obs.parquet 추가, labels 값 전과 같음: 12-10 상태 열 자료형만 다름), `models/live_lookup.py`(arrive_at = L 우선, arrive_min·arrive_source), `models/serve_live.py`(eta_obs 14일·3103만 한 시간마다, 스냅숏 arrive), `models/serving_page.html`(확률 없는 편도 시각순·"확률 미산출"), `models/lead_source_exp.py`(실험), `infra/explore.tf`(BigQuery 외부 표 transportacle_explore.bus_raw, apply 2 추가), `catalog/datasets.yaml`(eta_obs).
+- 정확도(3103 실시간, 과거 날짜만): 같은 행 1,778 T 6.94 → L 5.65분, 기점 대기 10.6 → 3.2분(다른 날 모두). lead_min 실험: 위험 칸 Brier oracle = T = 0.09673 → lead_min 유지.
+- 배포: 배치 VM live_label·eta_recent(SHA 171daede·16cfb1d6, 옛 파일 /srv/batch/backup_f144/old.tar), 지난 날짜 eta_obs 12-10~16·18 만들어 버킷에(12-17 없음 #147). 서빙 VM 4개 파일(SHA e4aa3841·90a53b87·973e37ab·16cfb1d6, 옛 /srv/transportacle/backup_f144/old.tar) 재시작 00:32 KST, 복구 119초, NRestarts 0, /state eta_recent_days 8일, 메모리 사용 917MB.
+- 시험 35 OK, ruff 새 지적 0(기존 지적은 그대로). 브라우저(375×812)로 확률 있는/없는 첫 편 두 경우 화면 확인(가짜 state).
+- 남은 것(F037 passes=false): 12-19 운행 시간 /state·화면 확인, 22:30 배치가 eta_obs를 만드는지, 스냅숏 arrive로 하루 이상 MAE 대조.
 
 ## 2026-12-17 22:45 — 무인 5일 판정(예약 작업, 실제 실행 12-18 23:42)
 - 판정: **미통과**. 12-17 일정 실행 실패(troubleshooting #145), 12-15 산출물은 수동 재실행본, 12-15부터 품질 지표가 노선별이 아님(#146). F010·F029 passes는 false 유지.

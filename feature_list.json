@@ -500,5 +500,18 @@
       "정답 파일이 없는 날짜·버킷 오류에도 실시간 화면은 계속 나오는지 확인한다"
     ],
     "passes": true
+  },
+  {
+    "id": "F037",
+    "category": "core",
+    "tasks_ref": "troubleshooting #144, 결정 0036(2026-12-18 사용자 \"확률 영향도 같이\"·\"진행해\")",
+    "description": "폰 화면 도착 시각을 최근 14일 실측 소요(L, 없으면 ETA 표)로 내고, 확률이 없는 편(기점 대기·45분 초과·미매핑)도 도착 시각과 '확률 미산출'로 보인다. 확률 lead_min은 실험 결과에 따른다",
+    "steps": [
+      "배치 일정 실행 뒤 버킷 live_label/service_date=D/eta_obs.parquet가 생기고 labels·summary는 전과 같은 형식인지 확인한다",
+      "운행 시간(16~22시) 서빙 /state에 arrive_source '최근 실측' 행이 있고, 모바일 화면에 확률 없는 편이 시각순으로 보이는지 브라우저로 확인한다",
+      "스냅숏 arrive(표시 분)를 실제 도착(위치 API 목표 첫 관측)과 대조해 MAE가 같은 행의 ETA 표보다 작거나 같은지 하루 이상 확인한다",
+      "lead_min 실험(lead_source_exp, 7~8월 핵심 정류장 위험 칸 Brier) 결과를 결정 0036에 적고, L이 신뢰구간 밖으로 나으면 lead_min 변경을 별도 승인받는다"
+    ],
+    "passes": false
   }
 ]

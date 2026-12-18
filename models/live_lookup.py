@@ -61,26 +61,31 @@ def _state(line, r):
     return STATE_FAIL, t
 
 
-def _trip_row(rec, as_of):
+def _trip_row(rec, as_of, recent=None):
     pred = rec["status"] == "예측"
     eta = _f(rec["eta_min"])
     src = _f(rec["eta_source"])
+    # 화면 도착 시각: 최근 실측 소요(eta_recent) 우선, 없으면 ETA 표(eta_min). 확률(lead_min)은 ETA 표 그대로(결정 0036)
+    shown = recent.lookup(int(sp.ROUTE_ID), _f(rec["station_seq"]), as_of) if recent is not None else None
+    shown_src = "최근 실측" if shown is not None else src
+    shown = shown if shown is not None else eta
     p_cal = _f(rec["p_cal_live"]) if pred else None  # 당일 날씨가 있으면 그 날씨, 없으면 결측 규칙과 같은 값(결정 0033)
     te = _f(rec["te_b1"]) if pred else None
-    arrive = (as_of + timedelta(minutes=eta)).isoformat(timespec="seconds") if eta is not None else None
+    arrive = (as_of + timedelta(minutes=shown)).isoformat(timespec="seconds") if shown is not None else None
     return {
         "trip_key": rec["trip_key"], "veh": _f(rec["veh"]), "trip_no": _f(rec["trip_no"]),
         "cur_stop_index": _f(rec["cur_stop_index"]), "station_seq": _f(rec["station_seq"]),
         "status": rec["status"], "eta_min": eta, "eta_source": src, "fallback": src in FALLBACK,
-        "arrive_at": arrive, "lead_min": _f(rec["lead_min"]),
+        "arrive_at": arrive, "arrive_min": shown, "arrive_source": shown_src, "lead_min": _f(rec["lead_min"]),
         "p_cal_rt": _f(rec["p_cal_rt"]) if pred else None, "p_cal_live": p_cal, "wx_live_hour": _f(rec["wx_live_hour"]),
         "p_board": None if p_cal is None else 1 - p_cal,
         "te_b1": te, "p_board_table": None if te is None else 1 - te,
     }
 
 
-def lookup(lines, bundle):
-    """하루 원본 줄 -> 마지막 응답 시각의 편별 행(설계 0011 선택 2·4). 반환값은 JSON으로 쓸 수 있다."""
+def lookup(lines, bundle, recent=None):
+    """하루 원본 줄 -> 마지막 응답 시각의 편별 행(설계 0011 선택 2·4). 반환값은 JSON으로 쓸 수 있다.
+    recent: eta_recent.RecentEta(화면 도착 시각용, 없으면 ETA 표만)."""
     locs = []  # (요청 시각, 줄 번호, 원본 dict, 상태)
     for i, line in enumerate(lines):
         r = _parse(line)
@@ -107,7 +112,7 @@ def lookup(lines, bundle):
     if as_of_state == STATE_OK:
         df, _ = sp.record(lines, bundle, as_of_t.date())
         sel = df[df.pred_at == pd.Timestamp(as_of_t.astimezone(UTC))]
-        trips = [_trip_row(rec, as_of_t) for rec in sel.to_dict("records")]
+        trips = [_trip_row(rec, as_of_t, recent) for rec in sel.to_dict("records")]
     trips.sort(key=lambda x: (x["status"] != "예측", x["arrive_at"] is None, x["arrive_at"] or "", x["trip_key"]))
     pred = [x for x in trips if x["status"] == "예측"]
     res["trips"] = trips

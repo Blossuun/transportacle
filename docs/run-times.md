@@ -8,6 +8,46 @@
 <!-- auto:start -->
 | 시작 | 작업 | 인자 | 결과 | 시간 | 최대 메모리 | 커밋 |
 |---|---|---|---|---|---|---|
+| 12-19 00:46 | lead_source_exp | `summarize` | finished | 18초 | 0.8GB | 61fa08d+dirty |
+| 12-18 23:57 | lead_source_exp | `run --smoke` | 끝 기록 없음 | - | - | 61fa08d+dirty |
+| 12-18 23:54 | lead_source_exp | `prep` | finished | 2분 0초 | 9.6GB | 917d765+dirty |
+| 12-18 23:51 | lead_source_exp | `prep` | finished | 2분 32초 | 9.6GB | 917d765+dirty |
+| 12-16 20:08 | live_label | `--date 2026-12-15 --redo --source pubsub` | finished | 27초 | 0.8GB | 4e7a131+dirty |
+| 12-16 20:05 | predict_daily | `--date 2026-12-15 --no-pull --redo --source pubsub` | finished | 3분 7초 | 1.1GB | 4e7a131+dirty |
+| 12-16 00:01 | serving_parity | `-` | finished | 3초 | 0.6GB | 71d3d82+dirty |
+| 12-16 00:00 | serving_parity | `-` | finished | 3초 | 0.6GB | 71d3d82+dirty |
+| 12-15 23:55 | features | `eta` | finished | 61초 | 11.9GB | 71d3d82+dirty |
+| 12-15 23:46 | live_label | `--date 2026-12-10 --date 2026-12-11 --redo` | finished | 4초 | 0.2GB | b7e0550+dirty |
+| 12-15 23:42 | build_stop_map | `-` | finished | 9초 | 2.1GB | b7e0550+dirty |
+| 12-15 23:39 | live_label | `--date 2026-12-10 --date 2026-12-11 --redo` | finished | 4초 | 0.2GB | b7e0550+dirty |
+| 12-15 23:37 | build_stop_map | `-` | finished | 10초 | 2.1GB | b7e0550+dirty |
+| 12-15 23:30 | build_stop_map | `-` | finished | 10초 | 2.1GB | f706fe7+dirty |
+| 12-15 23:30 | build_stop_map | `-` | crashed (ValueError: stop_id마다 stop_index가 하나가 아님: [(200000108, 20000) | 5초 | 0.1GB | f706fe7+dirty |
+| 12-15 23:05 | serving_parity | `-` | finished | 3초 | 0.6GB | 1cd8874+dirty |
+| 12-13 19:39 | live_label | `--date 2026-12-11 --redo --source rsync` | finished | 1초 | 0.2GB | 2bd3af1+dirty |
+| 12-13 19:39 | predict_daily | `--date 2026-12-11 --no-pull --redo --source rsync` | finished | 4초 | 0.5GB | 2bd3af1+dirty |
+| 12-13 19:37 | predict_daily | `--date 2026-12-11 --no-pull --redo --source rsync` | finished | 4초 | 0.5GB | 2bd3af1+dirty |
+| 12-13 19:35 | live_label | `--date 2026-12-10 --redo --source rsync` | finished | 1초 | 0.2GB | 2bd3af1+dirty |
+| 12-13 19:32 | predict_daily | `--date 2026-12-10 --no-pull --redo --source rsync` | finished | 2분 42초 | 0.5GB | 2bd3af1+dirty |
+| 12-13 14:22 | predict_daily | `--date 2026-12-10 --date 2026-12-11 --no-pull --no-weather --redo` | finished | 2초 | 0.5GB | 222fc03+dirty |
+| 12-13 14:21 | build_stop_map | `-` | finished | 0초 | 0.1GB | 222fc03+dirty |
+| 12-13 13:01 | live_label | `--date 2026-12-10 --date 2026-12-11 --redo` | finished | 1초 | 0.2GB | b6013e3+dirty |
+| 12-13 13:00 | predict_daily | `--date 2026-12-10 --date 2026-12-11 --no-pull --no-weather --redo` | finished | 26초 | 3.0GB | b6013e3+dirty |
+| 12-13 12:58 | predict_daily | `--date 2026-12-10 --date 2026-12-11 --no-pull --no-weather --redo` | finished | 26초 | 3.0GB | 3f19754+dirty |
+| 12-13 12:56 | predict_daily | `--date 2026-12-10 --date 2026-12-11 --no-pull --no-weather --redo` | finished | 26초 | 3.0GB | 80f78fa+dirty |
+| 12-13 12:50 | live_lookup | `data/lake/raw/live_vm/2026-12-11.jsonl --at 2026-12-11T18:30 --json` | finished | 25초 | 3.0GB | a5a8f8e+dirty |
+| 12-13 12:48 | live_lookup | `data/lake/raw/live_vm/2026-12-11.jsonl --at 2026-12-11T18:30` | finished | 28초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:21 | live_lookup | `data/lake/raw/live_vm/2026-12-10.jsonl --at 2026-12-10T16:41:00 --json` | finished | 30초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:20 | live_lookup | `data/lake/raw/live_vm/2026-12-10.jsonl --at 2026-12-10T16:00:00.002` | finished | 28초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:19 | live_lookup | `data/lake/raw/live_vm/2026-12-10.jsonl --at 2026-12-10T16:41:00` | finished | 38초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:14 | live_lookup | `C:\Users\SSUUNN\AppData\Local\Temp\s3_check\watch_src.jsonl --watch --count 1 --latency-log C:\Users\SSUUNN\AppData\Local\Temp\s3_check\latency.jsonl` | finished | 72초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:14 | live_lookup | `data/lake/raw/live_vm/2026-12-10.jsonl --at 2026-12-10T16:41:00.000+09:00 --json` | finished | 28초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:12 | live_lookup | `data/lake/raw/live_vm/2026-12-10.jsonl --at 2026-12-10T16:00:00.002+09:00` | finished | 30초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 14:11 | live_lookup | `data/lake/raw/live_vm/2026-12-10.jsonl --at 2026-12-10T16:41:00.000+09:00` | finished | 30초 | 3.0GB | a5a8f8e+dirty |
+| 12-12 00:47 | live_label | `--date 2026-12-10 --date 2026-12-11 --redo` | finished | 1초 | 0.2GB | b2df991+dirty |
+| 12-12 00:46 | predict_daily | `--date 2026-12-10 --date 2026-12-11 --no-pull --no-weather --redo` | finished | 25초 | 3.0GB | b2df991+dirty |
+| 12-12 00:02 | live_label | `--date 2026-12-10 --date 2026-12-11` | finished | 0초 | 0.2GB | b2df991+dirty |
+| 12-12 00:00 | live_label | `--date 2026-12-10 --date 2026-12-11` | finished | 1초 | 0.2GB | b2df991+dirty |
 | 12-11 23:34 | predict_daily | `--no-weather` | finished | 24초 | 0.2GB | b2df991+dirty |
 | 12-11 23:32 | predict_daily | `--date 2026-12-10 --date 2026-12-11` | finished | 74초 | 3.1GB | b2df991+dirty |
 | 12-11 23:11 | predict_daily | `--date 2028-01-03 --no-pull --no-weather` | crashed (SystemExit: 1) | 0초 | 0.2GB | b2df991+dirty |

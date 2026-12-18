@@ -26,6 +26,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "pipeline"))
+import eta_recent as er  # noqa: E402
 import predict_daily as pdl  # noqa: E402
 import serve_predict as sp  # noqa: E402
 import trip_logic as tl  # noqa: E402
@@ -152,10 +153,11 @@ def _route_rows(lines, service_date, route, stops, tg):
         rep.feed(t, buses)
     polls = _polls(lines, route)
     gaps = [(a, b) for a, b in zip(polls, polls[1:], strict=False) if b - a > tl.MAX_POLL_GAP_MS]
-    rows, label_diff = [], 0
+    rows, label_diff, eta_rows = [], 0, []
     for trip in rep.trips + list(rep.cur.values()):
         obs = rep.obs[(trip.veh, trip.no)]
         status, before, first, target = _judge(obs, polls, tg)
+        eta_rows += er.obs_rows(route, trip.veh, trip.no, obs, first, tg.seq, gaps)
         y = int(before.rem <= 1) if status == "정답" else None
         if route == ROUTE and status == "정답" and sp.label_of(trip) != y:
             label_diff += 1
@@ -176,19 +178,21 @@ def _route_rows(lines, service_date, route, stops, tg):
             "seat_target_last": target[-1].rem if target else None,
             "max_station_seq": max(o.seq for o in obs),
         })
-    return rows, stats, polls, gaps, label_diff
+    return rows, stats, polls, gaps, label_diff, eta_rows
 
 
 def label_day(lines, service_date, stop_map=None, pred_keys=()):
-    """하루 원본 -> (노선·편당 1행 DataFrame, 요약 dict). pred_keys: S-2 기록에서 status='예측'인 trip_key 집합.
+    """하루 원본 -> (노선·편당 1행 DataFrame, 요약 dict, 화면 ETA용 실측 소요 DataFrame(eta_recent.obs_rows)).
+    pred_keys: S-2 기록에서 status='예측'인 trip_key 집합.
     요약 맨 위 값은 3103(기존 소비자 호환), 노선별 값은 "노선별"에 둔다."""
     if stop_map is None:
         stop_map = load_stop_map()
     pred_keys = set(pred_keys)
-    rows, main = [], None
+    rows, main, eta_rows = [], None, []
     for route, (stops, tg) in sorted(stop_map.items()):
-        r_rows, stats, polls, gaps, label_diff = _route_rows(lines, service_date, route, stops, tg)
+        r_rows, stats, polls, gaps, label_diff, r_eta = _route_rows(lines, service_date, route, stops, tg)
         rows += r_rows
+        eta_rows += r_eta
         if route == ROUTE:
             main = (stats, polls, gaps, label_diff)
     for r in rows:
@@ -205,7 +209,10 @@ def label_day(lines, service_date, stop_map=None, pred_keys=()):
     summary["노선별"] = {str(r): {"편 수": len(g), "정답 편 수": int((g.status == "정답").sum()),
                                "y=1 편 수": int(((g.status == "정답") & (g.y == 1)).sum()), "상태별 편 수": _counts(g.status)}
                       for r, g in df.groupby("route_id")}
-    return df, summary
+    eta = pd.DataFrame(eta_rows, columns=er.COLUMNS).astype(
+        {"route_id": "int64", "veh": "int64", "trip_no": "int32", "station_seq": "int32", "tod_min": "int16", "minutes": "float32"})
+    summary["화면 ETA 실측 행 수"] = len(eta)
+    return df, summary, eta
 
 
 def _f(x):
@@ -286,7 +293,7 @@ def process(d, stop_map, raw_dir=None):
         pred = pd.read_parquet(pdl.GOLD / f"service_date={d.isoformat()}" / "rows.parquet", columns=["trip_key", "status"])
         pred_keys = set(pred.loc[pred.status == "예측", "trip_key"])
     lines, quality = tl.drop_duplicate_polls(_read_lines(files))  # 원본은 그대로(S-4a)
-    df, summ = label_day(lines, d, stop_map, pred_keys)
+    df, summ, eta = label_day(lines, d, stop_map, pred_keys)
     out = OUT / f"service_date={d.isoformat()}"
     out.mkdir(parents=True, exist_ok=True)
     summary = out / "summary.json"
@@ -295,6 +302,8 @@ def process(d, stop_map, raw_dir=None):
     tmp = out / "labels.parquet.tmp"
     df.to_parquet(tmp, index=False)
     os.replace(tmp, out / "labels.parquet")
+    eta.to_parquet(out / "eta_obs.parquet.tmp", index=False)  # 서빙 화면 도착 시각(eta_recent, 결정 0036)
+    os.replace(out / "eta_obs.parquet.tmp", out / "eta_obs.parquet")
     cum = labeled_total(exclude=d) + summ["정답 붙은 편 수"]
     raw_info = ({"raw_file": pdl.rel(files[0]), "raw_sha256": pdl.sha256(files[0])} if len(files) == 1 else
                 {"raw_dir": pdl.rel(files[0].parent), "raw_files": len(files)})

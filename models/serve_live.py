@@ -82,7 +82,10 @@ class Day:
 def snapshot(res):
     """대조용 한 줄: 기준 시각과 편 번호(trip_key → trip_no), 탈 확률."""
     return {"as_of": res["as_of"], "trips": {x["trip_key"]: x["trip_no"] for x in res["trips"]},
-            "p_board": {x["trip_key"]: x["p_board"] for x in res["trips"] if x["p_board"] is not None}}
+            "p_board": {x["trip_key"]: x["p_board"] for x in res["trips"] if x["p_board"] is not None},
+            # 화면 도착 시각 대조용(결정 0036): [표시 분, 출처, stationSeq, ETA 표 분]
+            "arrive": {x["trip_key"]: [x.get("arrive_min"), x.get("arrive_source"), x["station_seq"], x["eta_min"]]
+                       for x in res["trips"] if x.get("arrive_min") is not None}}
 
 
 class Gcp:
@@ -248,6 +251,7 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    import eta_recent as er
     import feature_rules as fr
     import live_lookup as lk
     import serve_predict as sp
@@ -264,17 +268,20 @@ def main():
     log.info("restored %s lines=%d seconds=%.1f", counts, len(day.lines), time.monotonic() - started)
     api = Api(args.host, args.port)
     last = 0.0
-    hist, hist_key, force = None, None, False
+    hist, hist_key, force, recent = None, None, False, None
+    offday = lambda d: bool(bundle.cal[d]["is_offday"]) if d in bundle.cal else d.weekday() >= 5
     while True:
         got, new, day = drain(day, gcp, new_day)
         key = (day.date, int(time.monotonic() // HISTORY_EVERY))
         if key != hist_key:
             hist_key, hist = key, load_history(gcp, day.date, fr.TARGET_STOP_ID)
+            recent = er.load(gcp.gold_object, day.date, offday, routes={int(tl.ROUTE_ID)})  # 화면 도착 시각(결정 0036). 실패하면 None → ETA 표
             force = True
         if day.fresh or force or time.monotonic() - last >= args.every:
             by_line = day.fresh  # 새 3103 위치 줄로 다시 계산할 때만 지연을 남긴다
             last, day.fresh, force = time.monotonic(), False, False
-            res = lk.lookup(day.sorted_lines(), bundle)
+            res = lk.lookup(day.sorted_lines(), bundle, recent)
+            res["eta_recent_days"] = recent.days if recent is not None else None
             res["history"] = hist
             res["serving"] = {"lines": len(day.lines), "dup": day.dup,
                               "at": datetime.now(KST).isoformat(timespec="milliseconds")}
