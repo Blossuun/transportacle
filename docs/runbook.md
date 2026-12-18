@@ -61,7 +61,7 @@
 - 조치: 원인 해결 뒤 VM 원본 파일로 해당 시각이 채워졌는지 확인. 필요하면 다시 발행.
 
 ## P2 날씨 수집
-- 뜻: Cloud Run Job `weather-job`(10분마다, 결정 0033)이 40분 동안 성공하지 못했거나 ERROR 줄(4xx·5xx·발행 실패)을 냈다. API허브 일시 시간 초과는 WARNING이라 알림이 오지 않는다(12-16). 서빙은 날씨 결측 규칙으로 계속 예측한다(손해는 Brier 약 +0.0007, findings 12-15).
+- 뜻: Cloud Run Job `weather-job`(10분마다, 결정 0033)이 40분 동안 성공하지 못했거나 ERROR 줄(4xx·발행 실패)을 냈다. API허브 일시 시간 초과·5xx는 WARNING이라 알림이 오지 않는다(12-16, 12-19). 서빙은 날씨 결측 규칙으로 계속 예측한다(손해는 Brier 약 +0.0007, findings 12-15).
 - 확인: `gcloud run jobs executions list --job weather-job --region us-central1 --limit 5`, 로그 `event=request`의 `status`·`error`(401·403이면 키·활용신청), `weather_done.published`.
 - 조치: 키는 Secret `kma-apihub-key` 새 버전, 활용신청은 사용자가 API허브에서. 스케줄러 일시 정지: `gcloud scheduler jobs pause weather-job-every-10m --location us-central1`.
 

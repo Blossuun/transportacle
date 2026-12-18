@@ -86,9 +86,9 @@ def main():
     publish(record)  # 실패해도 예외 없이 보류 파일에 쓴다 → 아래에서 실패로 본다
     published = not pending.exists()
     ok = record["status"] == 200 and published
-    # 응답 없음(시간 초과·연결 실패)은 10분 뒤 실행이 직전 정시까지 다시 받아 메운다 → WARNING(알림 안 함, 40분 연속이면 P2).
-    # 키·활용신청(4xx)·5xx·발행 실패는 사람이 볼 일 → ERROR.
-    transient = record["status"] is None and published
+    # 응답 없음(시간 초과·연결 실패)·서버 오류(5xx)는 10분 뒤 실행이 직전 정시까지 다시 받아 메운다
+    # → WARNING(알림 안 함, 40분 연속이면 P2). 키·활용신청(4xx)·발행 실패는 사람이 볼 일 → ERROR(12-19 #142).
+    transient = (record["status"] is None or record["status"] >= 500) and published
     emit("INFO" if ok else "WARNING" if transient else "ERROR", "weather_done", status=record["status"], rows=rows,
          published=published, error=record["error"], requested_at=record["requested_at"])
     return 0 if ok else 1

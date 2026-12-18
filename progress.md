@@ -1,7 +1,11 @@
 # Progress
 
 새 항목은 맨 위에 추가한다.
-
+
+## 2026-12-19 — 날씨 작업 5xx도 경고로(troubleshooting #142)
+- 12-17 04:30 KST 오류 메일 = API허브 500 1건, 04:33 재시도로 자료 손실 없음. 사용자 "경고로 낮춰": weather-3 배포, ERROR 알림은 4xx·발행 실패만.
+
+
 ## 2026-12-19 01:00 — F037 화면 도착 시각 최근 실측(L)·확률 없는 편 표시, lead_min 실험(결정 0036)
 - 사용자: 사용 평가 → 원인 분석 → "고쳐줘" → "모든 결정은 정확도 기준"(CLAUDE.md·메모리) → "사례·자원으로 찾아" → "확률 영향도 같이" → "진행해".
 - 바꾼 것: `models/eta_recent.py`(새), `models/live_label.py`(eta_obs.parquet 추가, labels 값 전과 같음: 12-10 상태 열 자료형만 다름), `models/live_lookup.py`(arrive_at = L 우선, arrive_min·arrive_source), `models/serve_live.py`(eta_obs 14일·3103만 한 시간마다, 스냅숏 arrive), `models/serving_page.html`(확률 없는 편도 시각순·"확률 미산출"), `models/lead_source_exp.py`(실험), `infra/explore.tf`(BigQuery 외부 표 transportacle_explore.bus_raw, apply 2 추가), `catalog/datasets.yaml`(eta_obs).
