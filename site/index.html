@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3103 탈 확률 예보</title>
+<meta name="claude:search" content="광역버스 3103을 정류장에서 몇 시에 탈 수 있고 탈 확률이 얼마인지 예측하는 데이터 프로젝트가 어떻게 작동하는지 보여 주는 설명 페이지. 버스 응답 하나가 수집, 전달, 보관, 서빙을 거쳐 폰에 닿고 밤 정리와 재학습으로 이어지는 과정을 단계별로 넘기며 구성도에서 따라간다. 버스 한 대가 정류장을 지나는 모습을 움직여 보는 그림, 밤 정리 작업 사슬, 정확도 막대가 있다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121316);--ink:light-dark(#17181b,#ecedef);--mute:light-dark(#5b5f66,#a3a7ae);
+--red:#c8102e;--redd:light-dark(#9e0c24,#ef5a6e);--line:light-dark(#d9dbdf,#33363c);
+--card:light-dark(#f3f4f6,#1b1c20);--led:#ffcf3a;--ok:light-dark(#0b7a4b,#3ecf8e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all}
+.band{padding-block:clamp(32px,4.5vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{line-height:1.12;margin:0 0 14px;font-weight:700}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3.4vw,38px)}h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18px}.mute{color:var(--mute)}.small{font-size:13px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+pre{overflow-x:auto;margin:0;font:13px/1.5 ui-monospace,Consolas,monospace;background:#16181c;color:#d6dae0;border-radius:8px;padding:10px 12px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .in{display:flex;gap:4px;overflow-x:auto;padding:0 max(5vw,16px)}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:12px}
+nav a:hover,nav a:focus-visible{color:var(--redd)}
+/* hero */
+.hero{background:var(--red);color:#fff}
+.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero p{color:#fff}
+.q{display:inline-block;background:#fff;color:var(--red);font-weight:700;border-radius:6px;padding:2px 10px;margin-bottom:16px}
+.hero svg{width:100%;height:auto;display:block}
+.facts{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:20px}
+.facts b{display:block;font-size:28px;line-height:1.1}.facts span{font-size:14px}
+@media(max-width:820px){.hero .in{grid-template-columns:minmax(0,1fr)}}
+/* how */
+.how{background:#22252a;color:#eef0f2}
+.how p,.how .mute{color:#b9bdc4}
+.how h2,.how h3{color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:#b9bdc4;margin:4px 0 14px}
+.legend i{display:inline-block;width:22px;height:10px;border-radius:3px;margin-right:6px;vertical-align:0}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin:6px 0 10px}
+.chips button{flex:none;font:inherit;font-size:14px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #4e535b;background:#2d3137;color:#dfe2e6;cursor:pointer;text-align:left}
+.chips button b{color:var(--led);margin-right:6px;font-variant-numeric:tabular-nums}
+.chips button[aria-current=true]{background:var(--led);border-color:var(--led);color:#17181b}
+.chips button[aria-current=true] b{color:#17181b}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #5a5e66;background:#3a3e46;color:#fff;cursor:pointer}
+.btns button[aria-pressed=true]{background:#fff;color:#17181b}
+button:focus-visible,input:focus-visible,#map .node:focus-visible rect{outline:3px solid var(--led);outline-offset:2px}
+.stage{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:1100px){.stage{grid-template-columns:minmax(0,1fr)}}
+.wrap{overflow-x:auto;background:#1a1c20;border-radius:10px}
+#map{display:block;width:100%;min-width:720px;height:auto}
+#map .node rect{fill:#2c3037;stroke:#565b64;stroke-width:1.5;transition:fill .3s,stroke .3s,opacity .3s}
+#map .node text{fill:#e9ebee;font-size:14px;font-weight:600;transition:opacity .3s}
+#map .node .sub{fill:#9ea3ab;font-size:12px;font-weight:400}
+#map .node{cursor:pointer}
+#map.focus .node:not(.on) rect,#map.focus .node:not(.on) text{opacity:.38}
+#map .node.on rect{fill:#5a1a24;stroke:var(--red);stroke-width:2.5}
+#map .node.ext rect{stroke-dasharray:5 4}
+#map .edge{stroke:#4d525a;stroke-width:2;fill:none;transition:stroke .3s}
+#map .edge.on{stroke:var(--led);stroke-width:2.5}
+#map .el{fill:#8f949c;font-size:12px}
+#map .el.on{fill:var(--led);font-weight:600}
+#map .dot{fill:var(--led)}
+#map .zone{fill:none;stroke:#3d4148;stroke-dasharray:4 5}
+#map .zl{fill:#a3a8b0;font-size:13px;font-weight:600}
+.panel{background:#1a1c20;border-radius:10px;padding:20px}
+.panel .tm{color:var(--led);font-weight:700;font-variant-numeric:tabular-nums}
+.panel h3{font-size:22px;margin:4px 0 10px}
+.panel p{color:#dde0e4}
+.panel dl{margin:12px 0 0;display:grid;gap:10px}
+.panel dt{font-size:13px;color:var(--led)}
+.panel dd{margin:2px 0 0;color:#d2d6db}
+.panel ol{margin:6px 0 0;padding-left:20px;color:#dde0e4}
+.panel li{margin:4px 0}
+.gate{color:var(--led)}
+/* bus follow */
+.bus{background:var(--card)}
+.strip{overflow-x:auto;margin-top:14px}
+#line{display:block;width:100%;min-width:680px;height:auto}
+.ctl2{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:10px}
+.ctl2 input{flex:1 1 280px;height:44px;accent-color:var(--red)}
+.read{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px}
+@media(max-width:760px){.read{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.read div{border-top:3px solid var(--ink);padding-top:8px}
+.read b{display:block;font-size:26px;line-height:1.15}
+.read span{font-size:14px;color:var(--mute)}
+.verdict{margin-top:16px;padding:12px 16px;border-radius:8px;background:var(--bg);border-left:5px solid var(--mute)}
+.verdict.y{border-color:var(--ok)}.verdict.n{border-color:var(--red)}
+/* night chain */
+.chain{display:flex;flex-wrap:wrap;gap:0;margin-top:18px;align-items:stretch}
+.chain div{flex:1 1 150px;background:var(--card);padding:14px;border-right:3px solid var(--bg);position:relative}
+.chain div:first-child{border-radius:10px 0 0 10px}.chain div:last-child{border-radius:0 10px 10px 0;border-right:0}
+.chain b{display:block;font-size:17px;margin-bottom:4px}
+.chain span{font-size:14px;color:var(--mute);display:block}
+.chain .ck{background:var(--red);color:#fff}.chain .ck span{color:#fff}
+.chain em{font-style:normal;font-size:13px;color:var(--mute)}
+@media(max-width:760px){.chain div{flex-basis:100%;border-right:0;border-bottom:3px solid var(--bg);border-radius:0!important}.chain div:first-child{border-radius:10px 10px 0 0!important}.chain div:last-child{border-radius:0 0 10px 10px!important}}
+/* problems & score */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+@media(max-width:720px){.two{grid-template-columns:minmax(0,1fr)}}
+.prob{background:var(--card);border-radius:10px;padding:20px}
+.prob .big{font-size:36px;font-weight:700;color:var(--redd);line-height:1.1;margin:4px 0}
+.bars{margin-top:12px;display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.2em;gap:12px;align-items:center;font-size:15px}
+.bar .t{background:var(--card);border-radius:4px;height:24px;overflow:hidden}
+.bar .f{height:100%;background:var(--mute);border-radius:4px}
+.bar.best .f{background:var(--red)}.bar.best{font-weight:700}
+.bar .v{font-variant-numeric:tabular-nums;text-align:right}
+@media(max-width:560px){.bar{grid-template-columns:minmax(0,1fr) 4em}.bar .t{grid-column:1/-1;grid-row:2}}
+.status{background:var(--red);color:#fff}
+.status p{color:#fff}
+.prog{height:14px;background:rgba(255,255,255,.28);border-radius:99px;overflow:hidden;margin:10px 0 6px;max-width:560px}
+.prog div{height:100%;background:#fff}
+footer{font-size:13px}
+/* live */
+.live{background:var(--bg)}
+.lgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0 22px}
+@media(max-width:900px){.lgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.lgrid{grid-template-columns:minmax(0,1fr)}}
+.lc{border-top:4px solid var(--line);padding-top:10px}
+.lc.ok{border-color:var(--ok)}.lc.bad{border-color:var(--red)}.lc.idle{border-color:var(--mute)}
+.lc h3{font-size:15px;color:var(--mute);font-weight:600;margin:0 0 2px}
+.lc b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
+.lc span{display:block;font-size:14px;color:var(--mute)}
+.live table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
+.live th,.live td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+.live th:first-child,.live td:first-child{text-align:left}
+.live summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.note{background:var(--card);border-radius:8px;padding:12px 16px}
+#map .lv{fill:var(--led);font-size:12px;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+ <div class="in">
+  <div>
+   <span class="q">판교 → 안산 광역버스 3103</span>
+   <h1>다음 버스, 탈 수 있을까?</h1>
+   <p class="lead">정류장에서 폰을 열면 <b>다음 편이 몇 시쯤 오고, 자리가 남아 탈 수 있을 확률이 몇 %인지</b> 보여 주는 프로젝트입니다. 아래에서 버스 정보 한 줄이 어떻게 수집되고, 확률이 되고, 다음 날 채점되는지 단계별로 따라가 볼 수 있습니다.</p>
+   <div class="facts">
+    <div><b>22노선</b><span>실시간 수집</span></div>
+    <div><b>60초</b><span>마다 위치 확인</span></div>
+    <div><b>5곳</b><span>역할별로 나뉜 클라우드 구성</span></div>
+   </div>
+  </div>
+  <svg viewBox="0 0 560 400" role="img" aria-label="저녁 정류장에 빨간 광역버스가 다가오고, 폰 화면에 다음 편 시각과 탈 확률이 보인다">
+   <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1a3a"/><stop offset="1" stop-color="#f08a4b"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe3f2"/><stop offset="1" stop-color="#7fa3bd"/></linearGradient>
+   </defs>
+   <rect width="560" height="400" rx="14" fill="url(#sky)"/>
+   <g fill="#3a2b4a" opacity=".7"><rect x="20" y="110" width="60" height="180"/><rect x="88" y="80" width="46" height="210"/><rect x="142" y="130" width="70" height="160"/><rect x="380" y="90" width="54" height="200"/><rect x="440" y="120" width="90" height="170"/></g>
+   <g fill="#ffd98a" opacity=".55"><rect x="30" y="130" width="8" height="8"/><rect x="50" y="160" width="8" height="8"/><rect x="98" y="100" width="8" height="8"/><rect x="116" y="140" width="8" height="8"/><rect x="392" y="112" width="8" height="8"/><rect x="452" y="140" width="8" height="8"/><rect x="490" y="170" width="8" height="8"/></g>
+   <rect y="290" width="560" height="110" fill="#34373e"/><rect y="286" width="560" height="10" fill="#8b8f96"/>
+   <g fill="#e9e9e9" opacity=".8"><rect x="20" y="360" width="50" height="6"/><rect x="110" y="360" width="50" height="6"/><rect x="200" y="360" width="50" height="6"/><rect x="290" y="360" width="50" height="6"/><rect x="380" y="360" width="50" height="6"/><rect x="470" y="360" width="50" height="6"/></g>
+   <ellipse cx="190" cy="342" rx="170" ry="10" fill="#1c1d21" opacity=".5"/>
+   <path d="M30 202 q0 -22 22 -22 h250 q30 0 38 26 l12 44 v66 q0 10 -10 10 h-302 q-10 0 -10 -10z" fill="#c8102e"/>
+   <path d="M30 290 h322 v26 q0 10 -10 10 h-302 q-10 0 -10 -10z" fill="#8f0b21"/>
+   <path d="M52 182 h250 q22 0 30 18 h-302 q4 -18 22 -18z" fill="#e8475c" opacity=".7"/>
+   <rect x="44" y="206" width="58" height="50" rx="4" fill="url(#glass)"/><rect x="110" y="206" width="58" height="50" rx="4" fill="url(#glass)"/><rect x="176" y="206" width="58" height="50" rx="4" fill="url(#glass)"/><rect x="242" y="206" width="52" height="50" rx="4" fill="url(#glass)"/>
+   <path d="M302 206 h22 q12 0 16 12 l10 38 h-48z" fill="url(#glass)"/>
+   <rect x="250" y="186" width="66" height="14" rx="2" fill="#1b1b1f"/>
+   <text x="283" y="197" text-anchor="middle" fill="#ffcf3a" font-size="11" font-weight="700" font-family="IBM Plex Sans KR,sans-serif">3103 안산</text>
+   <rect x="346" y="286" width="12" height="10" rx="2" fill="#fff3b0"/>
+   <circle cx="96" cy="326" r="24" fill="#1b1b1f"/><circle cx="96" cy="326" r="10" fill="#9aa0a8"/>
+   <circle cx="290" cy="326" r="24" fill="#1b1b1f"/><circle cx="290" cy="326" r="10" fill="#9aa0a8"/>
+   <rect x="392" y="160" width="6" height="130" fill="#cfd3d8"/>
+   <rect x="372" y="160" width="70" height="30" rx="4" fill="#0f5fa8"/>
+   <text x="407" y="180" text-anchor="middle" fill="#fff" font-size="11" font-family="IBM Plex Sans KR,sans-serif">화랑공원남편</text>
+   <g transform="translate(418 140) rotate(6)" font-family="IBM Plex Sans KR,sans-serif">
+    <rect width="122" height="236" rx="16" fill="#121316"/><rect x="7" y="12" width="108" height="212" rx="10" fill="#fbfbfc"/>
+    <text x="61" y="36" text-anchor="middle" font-size="10" fill="#5b5f66">3103 화랑공원남편</text>
+    <text x="16" y="68" font-size="17" font-weight="700" fill="#17181b">19:42</text><text x="106" y="68" text-anchor="end" font-size="15" font-weight="700" fill="#0b7a4b">91%</text>
+    <rect x="16" y="74" width="90" height="5" rx="2" fill="#e3e5e8"/><rect x="16" y="74" width="82" height="5" rx="2" fill="#0b7a4b"/>
+    <text x="16" y="112" font-size="17" font-weight="700" fill="#17181b">19:58</text><text x="106" y="112" text-anchor="end" font-size="15" font-weight="700" fill="#c8102e">34%</text>
+    <rect x="16" y="118" width="90" height="5" rx="2" fill="#e3e5e8"/><rect x="16" y="118" width="31" height="5" rx="2" fill="#c8102e"/>
+    <text x="16" y="156" font-size="17" font-weight="700" fill="#17181b">20:11</text><text x="106" y="156" text-anchor="end" font-size="15" font-weight="700" fill="#0b7a4b">78%</text>
+    <rect x="16" y="162" width="90" height="5" rx="2" fill="#e3e5e8"/><rect x="16" y="162" width="70" height="5" rx="2" fill="#0b7a4b"/>
+    <text x="61" y="204" text-anchor="middle" font-size="9" fill="#8a8e95">예시 화면</text>
+   </g>
+  </svg>
+ </div>
+</header>
+
+<nav aria-label="목차"><div class="in">
+ <a href="#live">지금 이 순간</a><a href="#how">작동 방식</a><a href="#bus">버스 한 대 따라가기</a><a href="#night">밤 정리</a><a href="#why">왜 만들었나</a><a href="#score">얼마나 맞나</a><a href="#progress">지금 단계</a>
+</div></nav>
+
+<section class="band live" id="live"><div class="in">
+ <h2>지금 이 순간</h2>
+ <p class="mute" id="lv-sub">실제 처리 결과를 1분마다 다시 읽습니다.</p>
+ <div class="lgrid">
+  <div class="lc" id="lc-col"><h3>수집</h3><b id="lv-col">–</b><span id="lv-col2"></span></div>
+  <div class="lc" id="lc-srv"><h3>서빙 (3103)</h3><b id="lv-srv">–</b><span id="lv-srv2"></span></div>
+  <div class="lc" id="lc-bat"><h3>밤 정리</h3><b id="lv-bat">–</b><span id="lv-bat2"></span></div>
+  <div class="lc" id="lc-sc"><h3>마지막 채점 (21노선)</h3><b id="lv-sc">–</b><span id="lv-sc2"></span></div>
+ </div>
+ <div class="two" style="margin-top:0">
+  <div><h3>3103 화랑공원남편, 다음 편</h3><div class="bars" id="lv-next"></div><p class="small mute" id="lv-next2" style="margin-top:8px"></p></div>
+  <div><h3>최근 7일 채점</h3><p class="small mute">날마다 출발 10분 전 확률의 Brier 점수(낮을수록 정확) · 괄호는 채점한 편 수</p><div class="bars" id="lv-hist"></div></div>
+ </div>
+ <details style="margin-top:18px"><summary>노선별 점수 보기</summary><div class="scroll"><table><thead><tr><th>노선</th><th>편</th><th>만석</th><th>모델</th><th>조회표</th></tr></thead><tbody id="lv-routes"></tbody></table></div></details>
+</div></section>
+
+<section class="band how" id="how"><div class="in">
+ <h2>버스 정보 한 줄이 확률이 되기까지</h2>
+ <p>오른쪽 아래 버튼으로 단계를 넘기면, 구성도에서 그 순간 일하는 곳과 데이터가 지나는 길에 불이 켜집니다. 상자를 누르면 그곳의 역할을 볼 수 있습니다. 하루는 실시간(16:00~22:00), 밤 정리(22:30), 필요할 때 하는 재학습의 세 구간으로 나뉩니다.</p>
+ <div class="legend"><span><i style="background:#5a1a24;border:2px solid #c8102e"></i>지금 일하는 곳</span><span><i style="background:#ffcf3a"></i>데이터가 지나는 길</span><span><i style="border:2px dashed #8f949c"></i>바깥 서비스</span></div>
+ <div class="chips" id="chips" role="tablist" aria-label="단계"></div>
+ <div class="stage">
+  <div class="wrap">
+   <svg id="map" viewBox="0 0 1060 620" role="img" aria-label="경기도 버스 API에서 수집 VM, Pub/Sub, 서빙 VM을 거쳐 폰까지 가는 실시간 경로, 버킷과 배치 VM의 밤 정리 경로, 과거 기록에서 학습 VM과 모델로 가는 재학습 경로">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+    <rect class="zone" x="12" y="36" width="1036" height="232" rx="10"/><text class="zl" x="26" y="58">실시간 · 매일 16:00~22:00, 1분마다</text>
+    <rect class="zone" x="12" y="282" width="1036" height="138" rx="10"/><text class="zl" x="26" y="304">밤 정리 · 매일 22:30</text>
+    <rect class="zone" x="12" y="434" width="1036" height="174" rx="10"/><text class="zl" x="26" y="456">재학습 · 필요할 때</text>
+    <g id="edges"></g><g id="dots"></g><g id="nodes"></g>
+   </svg>
+  </div>
+  <div>
+   <div class="panel" id="panel" aria-live="polite"></div>
+   <div class="btns" style="margin-top:12px">
+    <button type="button" id="prev">이전</button><button type="button" id="next">다음 단계</button><button type="button" id="auto" aria-pressed="false">자동으로 넘기기</button>
+   </div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band bus" id="bus"><div class="in">
+ <h2>버스 한 대를 따라가 보기</h2>
+ <p>서빙 VM은 버스마다 "지금 몇 번째 정류장에 있고 빈자리가 몇 석인지"를 1분마다 이어 붙입니다. 3103은 판교의 회차점에서 방향을 바꿔 안산으로 가는데, 회차 뒤 정류장 네 곳이 판교 퇴근객이 타는 곳입니다. 목표는 마지막 승차 정류장인 화랑공원남편입니다. 막대를 움직여 버스를 옮겨 보세요.</p>
+ <div class="strip"><svg id="line" viewBox="0 0 1000 230" role="img" aria-label="정류장 28부터 34까지 이어진 노선 위를 버스가 지나며 정류장마다 빈자리 수가 표시된다"></svg></div>
+ <div class="ctl2"><label for="pos" class="small mute">버스 위치</label><input type="range" id="pos" min="0" max="12" step="1" value="7"></div>
+ <div class="read" id="read"></div>
+ <div class="verdict" id="verdict"></div>
+ <p class="small mute" style="margin-top:10px">빈자리 수는 설명을 위한 예시 값입니다. "탈 수 있다"는 목표 정류장에 빈자리 2석 이상으로 도착하는 것으로 정했습니다(1석 이하면 앞사람이 타고 나면 남지 않음).</p>
+</div></section>
+
+<section class="band" id="night"><div class="in">
+ <h2>밤 정리는 순서가 정해진 작업 사슬입니다</h2>
+ <p>매일 22:30 배치 VM의 Dagster가 그날 날짜로 아래 작업을 차례로 돌립니다. 앞 단계가 끝나야 다음 단계가 시작되고, 빨간 검사에서 걸리면 거기서 멈춰 잘못된 결과가 쌓이지 않게 합니다. 하루 약 11분, 메모리는 최대 약 2.2GB를 씁니다.</p>
+ <div class="chain" id="chain"></div>
+ <p class="small mute" style="margin-top:12px">같은 날짜를 다시 돌려도 결과가 같습니다. 그래서 빠진 날(예: 12-17)은 그 날짜만 다시 실행해 메웠습니다.</p>
+</div></section>
+
+<section class="band" id="why" style="background:var(--card)"><div class="in">
+ <h2>안내판만으로는 알 수 없는 두 가지</h2>
+ <div class="two">
+  <div class="prob" style="background:var(--bg)"><h3>오던 버스가 안내판에서 사라진다</h3><div class="big">5분</div>
+   <p>2026-12-04 20:45, 3103 제2테크노밸리 두 정거장 전 버스가 도착 예측에서 빠지고 "다음 차 39분"이 떴다가 20:51에 다시 나타났습니다. 그동안 버스 위치는 계속 잡혀 있었습니다. 그래서 도착 정보만이 아니라 위치를 직접 따라갑니다.</p></div>
+  <div class="prob" style="background:var(--bg)"><h3>자리가 없어 그냥 지나간다</h3><div class="big">1,208회</div>
+   <p>5100번 영통역(2026년 1~10월 평일)에서 빈자리 1석 이하로 도착해 아무도 타지 않은 횟수입니다(카드 기록으로 추정). 평일 202일 중 200일에 있었습니다. 광역버스는 입석이 안 돼 자리가 없으면 탈 수 없습니다.</p></div>
+ </div>
+</div></section>
+
+<section class="band" id="score"><div class="in">
+ <h2>모델은 단순한 방법보다 낫고, 더 줄일 길이 보입니다</h2>
+ <p>Brier 점수는 확률과 실제 결과(만석 1, 아니면 0)의 차이를 제곱해 평균낸 값으로, <b>0에 가까울수록 정확</b>합니다.</p>
+ <div class="two">
+  <div><h3>실제 운행 1,011편 채점</h3><p class="small mute">2026-12-10~18 · 21노선 · 출발 10분 전 확률</p><div class="bars" id="b1"></div></div>
+  <div><h3>남은 오차를 줄이는 실험</h3><p class="small mute">지난날로 보정하고 다음 날로 채점 · 검증 2일 · 서비스 적용 전</p><div class="bars" id="b2"></div></div>
+ </div>
+ <p class="small mute" style="margin-top:16px">가장 큰 남은 원인은 버스가 몰려 오는지(앞차와의 간격)였습니다. 앞차가 5분 안에 지나갔으면 만석이 1%도 안 됐지만, 30분 넘게 비었으면 47%가 만석이었습니다. 지금 이 간격을 넣은 새 모델을 학습하고 있습니다.</p>
+</div></section>
+
+<section class="band status" id="progress"><div class="in">
+ <h2>지금 어디까지 왔나</h2>
+ <p>기능 42개 중 25개를 검증까지 마쳤습니다. 22노선 수집·보관, 폰 화면, 매일 밤 예측·정답·채점, 공개 품질 대시보드가 돌고 있고, 앞차 간격 모델과 여러 날 무인 운영 확인이 남았습니다.</p>
+ <div class="prog" role="img" aria-label="42개 중 25개 완료"><div style="width:59.5%"></div></div>
+ <p class="small">Python · DuckDB · LightGBM · Dagster · Terraform · Google Cloud(Compute Engine, Pub/Sub, Cloud Storage, Cloud Run)</p>
+</div></section>
+
+<footer class="band"><div class="in mute">데이터: 경기도 버스위치·도착 정보, 경기버스 운행기록·잔여좌석 이력, 기상청 관측. 차량번호·운전원 정보는 읽지 않습니다. 수치는 2026-12-19 기준.</div></footer>
+
+<script>
+{
+const $=i=>document.getElementById(i),ns='http://www.w3.org/2000/svg';
+const mk=(t,a)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);return e};
+
+/* ---------- system map ---------- */
+const N=[
+ {id:'api',x:96,y:110,t:'경기도 버스 API',s:'위치·도착',ext:1,d:'경기도가 공개하는 버스 위치·정류장 도착 정보입니다. 버스마다 지금 몇 번째 정류장인지, 빈자리가 몇 석인지 알려 줍니다. 하루 호출 한도는 기능별 10,000건입니다.'},
+ {id:'col',x:300,y:110,t:'수집 VM',s:'60초마다 받기',d:'무료 등급 서버(e2-micro)에서 수집기 두 개(3103 전용, 다노선 21개)가 돕니다. 받기만 하고 해석하지 않으며, 표준 라이브러리만 써서 고장 날 곳을 줄였습니다.'},
+ {id:'ps',x:520,y:110,t:'Pub/Sub',s:'토픽 bus-raw',d:'우체국 역할입니다. 한 번 받은 메시지를 구독마다 따로 복사해 주므로, 보관과 서빙이 서로 영향을 주지 않습니다. 받는 쪽이 멈춰도 메시지는 구독에 남아 기다립니다.'},
+ {id:'srv',x:740,y:110,t:'서빙 VM',s:'편 상태·확률',d:'버스별 편 상태를 계속 이어 붙이고, 1분마다 다음 편들의 도착 시각과 탈 확률을 다시 계산합니다. 재시작하면 원본을 다시 재생해 상태를 되살립니다.'},
+ {id:'ph',x:956,y:110,t:'내 폰',s:'사설망으로 조회',ext:1,d:'정류장에서 폰으로 화면을 엽니다. 서빙 VM은 공개 인터넷에 열려 있지 않고, 폰은 Tailscale 사설망으로만 들어옵니다.'},
+ {id:'kma',x:96,y:210,t:'기상청',s:'수원 관측소',ext:1,small:1,d:'기상청 API허브의 지상 관측 시간 자료입니다. 비·눈이 오면 버스가 붐비고 늦어져 예측에 씁니다.'},
+ {id:'wx',x:300,y:210,t:'날씨 작업',s:'Cloud Run · 10분마다',d:'Cloud Scheduler가 10분마다 깨우는 작은 작업입니다. 날씨를 받아 버스 원본과 같은 토픽에 발행하므로, 서빙과 배치가 날씨를 따로 받을 필요가 없습니다.'},
+ {id:'gcs',x:520,y:360,t:'버킷',s:'raw · silver · gold',d:'모든 것을 보관하는 저장소(Cloud Storage)입니다. 받은 그대로의 원본(raw), 정리된 표(silver), 모델·예측·정답(gold) 세 층으로 나눠 둡니다.'},
+ {id:'bat',x:740,y:360,t:'배치 VM',s:'Dagster · 22:30',d:'매일 밤 그날 원본으로 예측 기록, 정답, 점수를 차례로 만듭니다. 서빙과 다른 서버라서 무거운 정리 작업이 실시간 화면을 느리게 하지 않습니다.'},
+ {id:'mon',x:956,y:360,t:'대시보드·알림',s:'Grafana · 메일',small:1,d:'수집량, 지연, 점수를 누구나 로그인 없이 보는 공개 대시보드(Grafana, Cloud Run)와, 수집 이상을 메일로 알리는 Cloud Monitoring입니다.'},
+ {id:'past',x:96,y:530,t:'과거 운행 기록',s:'2026년 1~10월',ext:1,d:'경기버스 운행기록표(정류장 도착·출발 시각)와 잔여좌석 이력(정류장마다 탄 뒤 빈자리)입니다. 약관상 원본은 공개하지 않습니다.'},
+ {id:'slv',x:300,y:530,t:'정리 표',s:'silver stop_visit',d:'두 기록을 "편 하나가 정류장 하나를 지난 기록" 한 줄로 맞춘 표입니다. 월별로 나눠 저장하고, 실시간 자료도 같은 모양으로 만들어 학습과 서빙이 같은 정의를 씁니다.'},
+ {id:'trn',x:520,y:530,t:'학습 VM',s:'스팟 · 쓰고 지움',d:'학습할 때만 큰 서버(메모리 64GB)를 싸게 빌리는 스팟 VM입니다. 결과를 버킷에 올리고 스스로 지워집니다.'},
+ {id:'mdl',x:740,y:530,t:'모델',s:'LightGBM',d:'학습으로 만든 확률 계산기입니다. 서빙 VM과 배치 VM이 같은 파일을 써서, 실시간 확률과 밤에 다시 계산한 확률이 같게 나옵니다.'}
+];
+const E=[
+ ['a1','api','col','60초마다'],['a2','col','ps','발행'],['a3','kma','wx','정시 자료'],['a4','wx','ps','발행'],
+ ['a5','ps','srv','서빙 구독'],['a6','srv','ph','시각·확률'],['a7','ps','gcs','보관 구독'],
+ ['a8','gcs','srv','복구·정답',0,[[600,333],[700,138]]],
+ ['b1','gcs','bat','읽기·쓰기',1],['b2','bat','mon','점수'],
+ ['c1','past','slv','월별 정리'],['c2','slv','trn','특징 표'],['c3','trn','mdl','새 모델'],
+ ['c4','mdl','bat','모델 파일'],['c5','mdl','srv','',0,[[810,530],[860,530],[860,180],[780,180],[780,138]]]
+];
+const by={};N.forEach(n=>{by[n.id]=n;n.w=n.small?124:136;n.h=n.small?50:56});
+function port(a,b){const dx=b.x-a.x,dy=b.y-a.y;
+ if(Math.abs(dx)*a.h>Math.abs(dy)*a.w){const sx=Math.sign(dx);return[a.x+sx*a.w/2,a.y+dy*(a.w/2)/Math.abs(dx||1)]}
+ const sy=Math.sign(dy);return[a.x+dx*(a.h/2)/Math.abs(dy||1),a.y+sy*a.h/2]}
+const ed={};
+E.forEach(([id,f,t,l,bi,via])=>{
+ const a=by[f],b=by[t];
+ const pts=via?via.slice():[port(a,b),port(b,a)];
+ if(via&&id==='a8'){pts[0]=[a.x+a.w/2-20,a.y-a.h/2];}
+ const el=mk('polyline',{points:pts.map(p=>p.join(',')).join(' '),class:'edge','marker-end':'url(#ah)'});
+ if(bi)el.setAttribute('marker-start','url(#ah)');
+ $('edges').append(el);
+ let tx=null;
+ if(l){const p1=pts[0],p2=pts[1],hor=Math.abs(p2[0]-p1[0])>Math.abs(p2[1]-p1[1]),dia=Math.abs(p2[0]-p1[0])>20&&Math.abs(p2[1]-p1[1])>40,k=dia?.25:.5;
+  const mx=p1[0]+(p2[0]-p1[0])*k,my=p1[1]+(p2[1]-p1[1])*k;
+  tx=mk('text',{x:hor?mx:mx+8,y:hor?my-8:my+4,class:'el','text-anchor':hor?'middle':'start'});tx.textContent=l;$('edges').append(tx)}
+ let len=0;const seg=[];for(let i=1;i<pts.length;i++){const d=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);seg.push(d);len+=d}
+ ed[id]={el,tx,pts,seg,len};
+});
+N.forEach(n=>{
+ const g=mk('g',{class:'node'+(n.ext?' ext':''),tabindex:0,role:'button','aria-label':n.t+' 역할 보기'});
+ g.append(mk('rect',{x:n.x-n.w/2,y:n.y-n.h/2,width:n.w,height:n.h,rx:8}));
+ const t1=mk('text',{x:n.x,y:n.y-(n.small?2:4),'text-anchor':'middle'});t1.textContent=n.t;
+ const t2=mk('text',{x:n.x,y:n.y+(n.small?14:16),'text-anchor':'middle',class:'sub'});t2.textContent=n.s;
+ g.append(t1,t2);n.g=g;
+ const show=()=>{stop();role(n)};
+ g.addEventListener('click',show);
+ g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show()}});
+ $('nodes').append(g);
+});
+
+const S=[
+ {tm:'19:40:00',h:'수집 VM이 API를 부른다',n:['api','col'],e:['a1'],
+  p:'매 분 정각에 대상 목록 전체를 한 번에 부릅니다. 22개 노선의 버스 위치와 16개 핵심 정류장의 도착 정보로, 8개씩 동시에 불러 1분 안에 30여 건을 끝냅니다.',
+  dl:[['실패하면','시간 초과·연결 오류·5xx는 남은 시간 안에서 다시 부르고, 4xx처럼 다시 불러도 같은 오류는 바로 기록해 알림으로 보냅니다.'],['하루 호출','위치 7,920건 + 도착 5,760건 (한도 각 10,000건)'],['코드','collector/collect.py']],
+  x:'{"api":"location","routeId":"216000107",\n "busLocationList":[{"stationSeq":31,\n   "remainSeatCnt":30, ...}]}  ← 예시'},
+ {tm:'19:40:03',h:'받은 그대로 적고 발행한다',n:['col','ps'],e:['a2'],
+  p:'응답을 해석하지 않고 받은 시각과 함께 날짜 파일에 한 줄로 적은 뒤, 같은 줄을 Pub/Sub 토픽 bus-raw에 발행합니다. 해석을 뒤로 미뤄 두면 규칙이 바뀌어도 원본으로 언제든 다시 계산할 수 있습니다.',
+  dl:[['실패하면','발행이 안 되면 보류 파일에 남겨 두었다가 100건씩 다시 보냅니다. 수집 로그가 20분 끊기면 메일이 옵니다.'],['코드','collector/collect.py (make_pubsub_publisher)']]},
+ {tm:'19:40 (10분마다)',h:'날씨도 같은 길로 들어온다',n:['kma','wx','ps'],e:['a3','a4'],
+  p:'Cloud Run 작업이 10분마다 기상청 수원 관측소의 직전·현재 정시 자료를 받아 같은 토픽에 발행합니다. 버스와 날씨가 한 줄기로 흐르므로 서빙과 배치는 토픽 하나만 보면 됩니다.',
+  dl:[['실패하면','날씨를 못 받아도 예측은 멈추지 않고 이전 날씨로 계속합니다. 빠진 시각은 다음 실행이 다시 받습니다.'],['코드','collector/weather_job.py']]},
+ {tm:'19:40:05',h:'Pub/Sub가 두 곳으로 나눠 준다',n:['ps','gcs','srv'],e:['a5','a7'],
+  p:'구독이 두 개입니다. 보관 구독은 몇 분씩 모아 버킷 원본 층(raw)에 파일로 쓰고, 서빙 구독은 서빙 VM이 끌어갑니다. 한쪽이 늦거나 멈춰도 다른 쪽은 그대로 흐릅니다.',
+  dl:[['왜 나눴나','처음엔 수집 서버 하나에 예측까지 얹으려 했지만 메모리가 부족해 멈췄습니다. 역할별로 나누자 수집은 무료 등급에 머물고 장애가 번지지 않게 됐습니다.']]},
+ {tm:'19:40:06',h:'버스마다 편을 이어 붙인다',n:['srv'],e:[],
+  p:'같은 API·대상·분의 중복 줄을 버린 뒤, 차량마다 정류장 순번을 따라갑니다. 순번이 크게 줄면 한 바퀴를 돌아 새 편이 시작된 것으로 보고, 위치가 끊기면 타이머로 "사라짐"을 기록합니다.',
+  dl:[['규칙은 한 곳','편을 나누는 규칙은 pipeline/trip_logic.py 한 파일에만 있고, 서빙·밤 정리·분석이 모두 같은 함수를 씁니다. 두 벌로 두면 실시간과 정답이 서로 다른 편을 보게 되기 때문입니다.'],['더 보기','아래 "버스 한 대 따라가기"에서 직접 움직여 볼 수 있습니다.']]},
+ {tm:'19:40:06',h:'특징을 모아 확률을 낸다',n:['srv','mdl'],e:['c5'],
+  p:'편마다 목표 정류장까지 남은 정류장 수, 앞 정류장들에서 본 빈자리, 편 시작 시각, 요일·휴일, 날씨를 모아 모델에 넣어 "목표 정류장에 빈자리 1석 이하로 도착할 확률"을 냅니다. 화면에는 그 반대인 탈 확률을 보여 줍니다.',
+  dl:[['도착 시각','최근 며칠 같은 구간을 실제로 달린 시간을 우선 쓰고, 없으면 과거 표를 씁니다.'],['학습과 같은 값인가','같은 순간을 학습 방식과 서빙 방식으로 각각 계산해 맞춰 보는 검사(serving_parity)를 둡니다.'],['코드','models/serve_predict.py, models/live_lookup.py']]},
+ {tm:'19:40:07',h:'폰에서 본다',n:['srv','ph'],e:['a6'],
+  p:'서빙 VM은 결과를 1분마다 갱신해 화면(/)과 JSON(/state)으로 엽니다. 다음 편들의 도착 시각과 탈 확률, 그리고 최근 7일 같은 시간대 편들이 실제로 만석이었는지도 함께 보여 줍니다.',
+  dl:[['보안','VM 안에서만 열고 폰은 Tailscale 사설망으로만 들어옵니다. 공개 주소가 없습니다.'],['코드','models/serve_live.py, models/serving_page.html']]},
+ {tm:'재시작할 때',h:'멈춰도 상태를 되살린다',n:['gcs','srv','ps'],e:['a8','a5'],
+  p:'서빙 VM이 다시 켜지면 ① 같은 VM의 로컬 사본, ② 버킷의 당일 원본을 차례로 재생해 편 상태를 복구하고, ③ 구독을 5분 되감아 그 사이 메시지를 다시 받습니다. 겹친 줄은 (API, 대상, 분) 키로 버립니다.',
+  dl:[['그 밖에','1시간마다 버킷에서 밤 정리가 만든 정답을 다시 읽어 화면의 최근 7일 결과를 갱신합니다.']]},
+ {tm:'22:30',h:'밤 정리가 시작된다',n:['gcs','bat'],e:['b1'],
+  p:'배치 VM의 Dagster가 그날 날짜로 작업 사슬을 돌립니다. 버킷에서 그날 원본을 모으고, 모든 편의 예측을 다시 기록하고, 실제로 몇 석으로 도착했는지 정답을 만듭니다.',
+  ol:['원본 모으기 (raw_day)','예측 기록 (prediction_m2)','검사: 원본 응답 수와 예측 기록이 맞나 — 틀리면 멈춤','정답 만들기 (live_label)','점수 매기기 (quality)','버킷에 올리기 (gold_sync)'],
+  dl:[['코드','orchestration/definitions.py']]},
+ {tm:'22:42',h:'채점하고 알린다',n:['bat','mon','gcs'],e:['b1','b2'],
+  p:'노선·정류장마다 출발 10분 전에 냈던 확률과 정답을 비교해 Brier 점수와 보정 상태를 계산합니다. 3103과 전 노선을 따로 보고, 점수가 기준보다 나빠지면 경고를 남깁니다.',
+  dl:[['누가 보나','결과는 누구나 로그인 없이 보는 공개 대시보드(Grafana)에 나옵니다. 수집 중단·오류는 Cloud Monitoring이 메일로 알립니다.'],['코드','models/quality_daily.py, infra/alerting.tf']]},
+ {tm:'필요할 때',h:'과거 10개월로 학습한다',n:['past','slv','trn','mdl'],e:['c1','c2','c3'],
+  p:'운행기록표와 잔여좌석 이력을 월별 정리 표로 맞추고, 여기서 "몇 정거장 전 빈자리가 이랬던 편은 결국 몇 석으로 도착했나"를 배우는 특징 표를 만듭니다. 학습은 큰 스팟 VM을 잠깐 빌려 약 4시간 돌립니다.',
+  dl:[['비용','스팟 VM은 끝나면 결과만 버킷에 올리고 스스로 지워집니다.'],['개인정보','차량번호와 운행사원ID는 읽지도 않습니다.'],['코드','pipeline/curate.py, models/features.py, models/train_final.py, infra/jobs/run_spot.ps1']]},
+ {tm:'바꾸기 전',h:'같은 자료로 비교한 뒤에만 바꾼다',n:['mdl','srv','bat'],e:['c4','c5'],
+  p:'새 모델은 같은 시험 기간과 같은 실시간 날짜로 기존 모델과 점수를 비교합니다. 더 정확하고, 학습·서빙 특징 검사를 통과해야 서빙 VM과 배치 VM에 같은 파일로 올립니다.',
+  dl:[['지금','앞차 간격과 앞차 빈자리를 넣은 새 모델(M3)을 이 절차로 확인하는 중입니다.']]}
+];
+let cur=0,timer=null;
+$('chips').innerHTML=S.map((s,i)=>`<button type="button" role="tab" id="st${i}"><b>${i+1}</b>${s.h}</button>`).join('');
+S.forEach((s,i)=>$('st'+i).addEventListener('click',()=>{stop();go(i)}));
+function txt(tag,t,c){const e=document.createElement(tag);e.textContent=t;if(c)e.className=c;return e}
+function light(ns_,es){
+ const nset=new Set(ns_),eset=new Set(es);
+ $('map').classList.toggle('focus',nset.size>0);
+ N.forEach(n=>n.g.classList.toggle('on',nset.has(n.id)));
+ for(const id in ed){const on=eset.has(id);ed[id].el.classList.toggle('on',on);if(ed[id].tx)ed[id].tx.classList.toggle('on',on)}
+}
+function go(i){
+ cur=(i+S.length)%S.length;const s=S[cur];
+ S.forEach((_,j)=>$('st'+j).setAttribute('aria-current',String(j===cur)));
+ $('st'+cur).scrollIntoView({block:'nearest',inline:'nearest'});
+ light(s.n,s.e);
+ const P=$('panel');P.textContent='';
+ P.append(txt("span",`단계 ${cur+1} · ${s.tm}`,'tm'),txt('h3',s.h),txt('p',s.p));
+ if(s.ol){const o=document.createElement('ol');s.ol.forEach(t=>{const li=txt('li',t);if(t.startsWith('검사'))li.className='gate';o.append(li)});P.append(o)}
+ if(s.x)P.append(txt('pre',s.x));
+ const dl=document.createElement('dl');s.dl.forEach(([a,b])=>{const d=document.createElement('div');d.append(txt('dt',a),txt('dd',b));dl.append(d)});P.append(dl);
+}
+function role(n){
+ S.forEach((_,j)=>$('st'+j).setAttribute('aria-current','false'));
+ light([n.id],[]);
+ const P=$('panel');P.textContent='';
+ P.append(txt('span','구성 요소','tm'),txt('h3',n.t),txt('p',n.d));
+ const used=S.map((s,i)=>s.n.includes(n.id)?i+1:0).filter(Boolean);
+ if(used.length)P.append(txt('p','등장하는 단계: '+used.join(', '),'small'));
+}
+function stop(){if(timer){clearInterval(timer);timer=null;$('auto').setAttribute('aria-pressed','false');$('auto').textContent='자동으로 넘기기'}}
+$('prev').addEventListener('click',()=>{stop();go(cur-1)});
+$('next').addEventListener('click',()=>{stop();go(cur+1)});
+$('auto').addEventListener('click',()=>{if(timer){stop();return}$('auto').setAttribute('aria-pressed','true');$('auto').textContent='멈춤';timer=setInterval(()=>go(cur+1),5000)});
+go(0);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function at(e,k){let d=k*e.len;for(let i=0;i<e.seg.length;i++){if(d<=e.seg[i]){const a=e.pts[i],b=e.pts[i+1],r=d/e.seg[i];return[a[0]+(b[0]-a[0])*r,a[1]+(b[1]-a[1])*r]}d-=e.seg[i]}return e.pts[e.pts.length-1]}
+function tick(ts){
+ const g=$('dots');g.textContent='';
+ if(!reduce)for(const id in ed){const e=ed[id];if(!e.el.classList.contains('on'))continue;
+  for(const o of[0,.5]){const p=at(e,((ts/1800)+o)%1);g.append(mk('circle',{cx:p[0],cy:p[1],r:4.5,class:'dot'}))}}
+ requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- bus follow ---------- */
+const ST=[
+ {q:28,nm:'정류장 28',seat:21},{q:29,nm:'정류장 29',seat:38},{q:30,nm:'국가기록원 (회차)',seat:45,turn:1},
+ {q:31,nm:'제2테크노밸리',seat:30,board:1},{q:32,nm:'삼평교',seat:19,board:1},{q:33,nm:'금토천교',seat:11,board:1},{q:34,nm:'화랑공원남편',seat:8,board:1,goal:1}
+];
+const L=$('line'),X=i=>70+i*143,Y=120;
+function drawLine(pos){
+ L.textContent='';
+ const sx=pos/2,stopAt=Number.isInteger(sx)?sx:-1,last=Math.floor(sx);
+ L.append(mk('line',{x1:40,y1:Y,x2:960,y2:Y,stroke:'var(--line)','stroke-width':10,'stroke-linecap':'round'}));
+ L.append(mk('line',{x1:40,y1:Y,x2:40+(Math.min(sx,6)*143+30),y2:Y,stroke:'#c8102e','stroke-width':10,'stroke-linecap':'round'}));
+ const r=mk('rect',{x:X(3)-40,y:Y-62,width:X(6)-X(3)+80,height:150,rx:10,fill:'none',stroke:'var(--mute)','stroke-dasharray':'4 5'});L.append(r);
+ const rl=mk('text',{x:X(3)-32,y:Y-46,fill:'var(--mute)','font-size':13});rl.textContent='판교 승차 정류장';L.append(rl);
+ ST.forEach((s,i)=>{
+  const seen=i<=last;
+  L.append(mk('circle',{cx:X(i),cy:Y,r:s.goal?13:9,fill:seen?'#c8102e':'var(--bg)',stroke:s.goal?'#c8102e':'var(--mute)','stroke-width':3}));
+  const t=mk('text',{x:X(i),y:Y+40,'text-anchor':'middle',fill:'var(--ink)','font-size':14,'font-weight':s.goal?700:400});t.textContent=s.nm;L.append(t);
+  const q=mk('text',{x:X(i),y:Y+60,'text-anchor':'middle',fill:'var(--mute)','font-size':13});q.textContent='순번 '+s.q;L.append(q);
+  if(seen){const v=mk('text',{x:X(i),y:Y-24,'text-anchor':'middle',fill:'var(--ink)','font-size':15,'font-weight':700});v.textContent=s.seat+'석';L.append(v)}
+ });
+ const bx=40+Math.min(sx,6)*143+30-30;
+ const g=mk('g',{transform:`translate(${bx} ${Y-104})`});
+ g.append(mk('rect',{x:0,y:0,width:64,height:34,rx:7,fill:'#c8102e'}),mk('rect',{x:6,y:6,width:40,height:12,rx:2,fill:'#cfe3f2'}),mk('rect',{x:50,y:6,width:9,height:16,rx:2,fill:'#cfe3f2'}),mk('circle',{cx:14,cy:34,r:6,fill:'#1b1b1f'}),mk('circle',{cx:50,cy:34,r:6,fill:'#1b1b1f'}));
+ const bt=mk('text',{x:32,y:29,'text-anchor':'middle',fill:'#fff','font-size':10,'font-weight':700});bt.textContent='3103';g.append(bt);
+ L.append(g);
+ return{last,stopAt};
+}
+function bus(){
+ const pos=+$('pos').value,{last,stopAt}=drawLine(pos),s=ST[last];
+ const left=6-last,goal=ST[6];
+ const near=ST.slice(3,last+1).map(x=>x.seat);
+ const cells=[
+  [s.nm+(stopAt<0?' 지남':''),'마지막으로 본 정류장'],
+  [left>0?left+'정거장':'도착','목표까지 남은 거리'],
+  [s.seat+'석','마지막으로 본 빈자리'],
+  [near.length?near.join(' → '):'아직 없음','승차 정류장에서 본 빈자리']
+ ];
+ $('read').innerHTML=cells.map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
+ const v=$('verdict');v.className='verdict';
+ if(last<2)v.textContent='안산에서 판교로 오는 중입니다. 판교에서 손님이 내리며 빈자리가 늘어납니다. 서빙 VM은 이 차량을 하나의 편으로 계속 따라갑니다.';
+ else if(last===2)v.textContent='회차점입니다. 순번은 30에서 31로 계속 커지므로 같은 편으로 이어집니다. 만약 순번이 크게 줄었다면(예: 34 → 1) 새 편으로 나눕니다. 회차점부터 처음 보인 버스는 "시작 미확인" 편이 됩니다.';
+ else if(last<6)v.textContent=`모델 입력이 하나씩 채워집니다: 목표까지 ${left}정거장, 앞 정류장 빈자리 ${near.join('·')}석, 편 시작 시각, 요일, 날씨. 서빙 VM은 매 분 이 값으로 화랑공원남편 도착 때의 확률을 다시 냅니다. 출발 10분 전쯤의 확률이 다음 날 채점 대상입니다.`;
+ else{v.classList.add(goal.seat>=2?'y':'n');v.textContent=`화랑공원남편 직전 빈자리 ${goal.seat}석 → 2석 이상이므로 "탈 수 있음". 밤 정리가 이 값을 이 편의 정답으로 기록하고, 저녁에 냈던 확률과 비교해 점수를 매깁니다.`}
+}
+$('pos').addEventListener('input',bus);
+bus();
+
+/* ---------- night chain & bars ---------- */
+const C=[['원본 모으기','버킷에서 그날 원본 줄을 날짜별로 모음'],['예측 기록','그날 모든 편의 확률을 서빙과 같은 코드로 다시 계산'],['검사','원본 응답 수와 기록이 맞지 않으면 여기서 멈춤',1],['정답 만들기','편마다 목표 정류장 직전 빈자리로 만석 여부'],['점수','노선·정류장별 Brier·보정 상태, 경고'],['올리기','결과를 버킷 gold로, 대시보드·서빙이 읽음']];
+$('chain').innerHTML=C.map(([a,b,k],i)=>`<div${k?' class="ck"':''}><em>${i+1}</em><b>${a}</b><span>${b}</span></div>`).join('');
+const bars=(id,rows)=>{const mx=Math.max(...rows.map(r=>r[1]));
+ $(id).innerHTML=rows.map(([l,v,best])=>`<div class="bar${best?' best':''}"><span>${l}</span><div class="t"><div class="f" style="width:${(v/mx*100).toFixed(1)}%"></div></div><span class="v">${v.toFixed(3)}</span></div>`).join('')};
+bars('b1',[['모두 같은 확률(평균)',0.1575],['과거 비율 조회표',0.1168],['지금 화면 확률',0.1117,1]]);
+bars('b2',[['지금 모델',0.1118],['+ 최근 결과로 보정',0.1035],['+ 앞차 간격',0.0834],['+ 노선별 차이·빈자리',0.0765,1]]);
+/* ---------- live data (F039) ---------- */
+const LVN={};['col','srv','gcs','bat','mon','ph'].forEach(id=>{const n=by[id];const t=mk('text',{x:n.x,y:n.y+n.h/2+16,'text-anchor':'middle',class:'lv'});$('nodes').append(t);LVN[id]=t});
+const setT=(id,t)=>{$(id).textContent=t??''};
+const ago=iso=>{if(!iso)return null;const m=(Date.now()-new Date(iso).getTime())/60000;return m};
+const agoTxt=m=>m==null?'–':m<1?'방금':m<60?Math.round(m)+'분 전':m<1440?Math.round(m/60)+'시간 전':Math.round(m/1440)+'일 전';
+const hm=iso=>iso?iso.slice(11,16):'–';
+const md=d=>d?(+d.slice(5,7))+'월 '+(+d.slice(8,10))+'일':'–';
+const kstHour=()=>{const d=new Date(Date.now()+9*3600e3);return d.getUTCHours()+d.getUTCMinutes()/60};
+const num=x=>x==null?'–':Number(x).toLocaleString('ko-KR');
+function cls(id,c){const e=$(id);e.classList.remove('ok','bad','idle');if(c)e.classList.add(c)}
+function showLive(L){
+ const m=ago(L.last_received_at),h=kstHour(),inWin=h>=16&&h<22.1;
+ setT('lv-col',agoTxt(m));
+ setT('lv-col2',`마지막 수신 ${hm(L.last_received_at)} · 오늘 ${num(L.lines_today)}줄`+(inWin?'':' · 수집 시간(16~22시) 아님'));
+ cls('lc-col',inWin?(m!=null&&m<5?'ok':'bad'):'idle');
+ setT('lv-srv',L.trips_tracked+'편 추적');
+ setT('lv-srv2',`확률 계산 ${L.trips_with_prob}편`+(L.lag_s!=null?` · 수신→계산 ${L.lag_s.toFixed(1)}초`:'')+` · ${hm(L.generated_at)} 기준`);
+ const gm=ago(L.generated_at);cls('lc-srv',gm!=null&&gm<6?'ok':'bad');
+ LVN.col.textContent=L.last_received_at?'수신 '+hm(L.last_received_at):'';
+ LVN.srv.textContent=L.trips_tracked+'편 추적';
+ LVN.gcs.textContent='오늘 '+num(L.lines_today)+'줄';
+ const nx=L.next||[];
+ $('lv-next').innerHTML=nx.length?nx.map(x=>{const p=Math.round(x.p_board*100);return `<div class="bar${p>=50?' best':''}"><span>${hm('0000-00-00T'+x.arrive)} 도착 예상</span><div class="t"><div class="f" style="width:${p}%"></div></div><span class="v">${p}%</span></div>`}).join(''):'<p class="mute">지금은 화랑공원남편 도착 확률을 낼 만큼 가까이 온 편이 없습니다. 수집은 매일 16~22시에 합니다.</p>';
+ LVN.ph.textContent=nx.length?`다음 ${nx[0].arrive} · ${Math.round(nx[0].p_board*100)}%`:'';
+ setT('lv-next2',nx.length?'탈 확률 = 빈자리 2석 이상으로 도착할 확률. 도착 시각은 최근 실측 소요 기준.':'');
+}
+function showNight(G){
+ setT('lv-bat',md(G.service_date)+' 처리');
+ const st=G.steps||[],last=st.filter(x=>x.at).pop();
+ setT('lv-bat2',st.map(x=>`${x.step} ${x.ok?'✓':'✗'}`).join(' · ')+(last?` · 마지막 단계 ${hm(last.at)}`:''));
+ const gm=ago(G.generated_at);cls('lc-bat',st.every(x=>x.ok)&&gm!=null&&gm<36*60?'ok':'bad');
+ LVN.bat.textContent=md(G.service_date)+' 처리';
+ const D=G.day_all;
+ if(D){setT('lv-sc',D.brier_m2.toFixed(3));setT('lv-sc2',`조회표 ${D.brier_table.toFixed(3)} · ${num(D.n)}편 중 만석 ${D.pos} (예상 ${D.exp_pos})`);cls('lc-sc',D.brier_m2<=D.brier_table?'ok':'bad')}
+ const warn=(G.checks_all||[]).filter(c=>c.state==='경고').map(c=>c.check);
+ LVN.mon.textContent=warn.length?'경고: '+warn.join(', '):'경고 없음';
+ const H=(G.history||[]).filter(x=>x.n>0),mx=Math.max(0.2,...H.map(x=>x.brier_m2||0));
+ $('lv-hist').innerHTML=H.length?H.map(x=>`<div class="bar${x.n>=20&&x.brier_m2<=x.brier_table?' best':''}"><span>${md(x.date)} (${num(x.n)})</span><div class="t">${x.n>=20?`<div class="f" style="width:${(x.brier_m2/mx*100).toFixed(1)}%"></div>`:''}</div><span class="v">${x.n>=20?x.brier_m2.toFixed(3):'표본 적음'}</span></div>`).join('')+'<p class="small mute">빨간 막대는 그날 모델이 과거 비율 조회표보다 정확했던 날입니다. 채점한 편이 적은 날은 점수가 크게 흔들립니다.</p>':'<p class="mute">채점 기록이 없습니다.</p>';
+ const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ $('lv-routes').innerHTML=(G.routes||[]).map(r=>`<tr><td>${esc(r.route)}</td><td>${r.n}</td><td>${r.pos}</td><td>${r.brier_m2.toFixed(3)}</td><td>${r.brier_table.toFixed(3)}</td></tr>`).join('');
+ document.querySelector('#live summary').textContent=`노선별 점수 보기 (${md(G.service_date)})`;
+}
+async function getJ(n){const r=await fetch(n+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()}
+async function refresh(){
+ const [a,b]=await Promise.allSettled([getJ('live.json'),getJ('night.json')]);
+ if(a.status==='fulfilled')showLive(a.value);
+ if(b.status==='fulfilled')showNight(b.value);
+ if(a.status!=='fulfilled'&&b.status!=='fulfilled'){
+  setT('lv-sub','');const s=$('lv-sub');s.innerHTML='이 사본에서는 실제 데이터를 읽을 수 없습니다. 실시간 값은 <a href="https://storage.googleapis.com/transportacle-public/index.html">공개 페이지</a>에서 보입니다.';s.className='note';
+ }else setT('lv-sub',`실제 처리 결과를 1분마다 다시 읽습니다 · 마지막 확인 ${new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}`);
+}
+refresh();setInterval(refresh,60000);
+
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # 데이터 카탈로그
 
-`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-19 00:22
+`tools/build_catalog.py`가 `catalog/datasets.yaml`과 실제 파일로 만든다. 직접 고치지 않는다. 생성: 2026-12-19 17:33
 
 계층은 `docs/decisions/0005-data-model.md`. bronze는 받은 그대로, silver는 과거·실시간 공통 표준 표다. 찾아본 출처 전체는 `docs/data-sources.md`, 받은 파일별 해시는 `data/lake/manifest.jsonl`.
 
@@ -15,7 +15,7 @@
 | bronze | `seoul_bus_stop_daily` | 서울 버스 노선별 정류장별 일별 승하차 | 2023-12 ~ 2026-10 (월 파일) | 35 | 4.7GB | - | 이용허락범위 제한 없음 | 없음 |
 | bronze | `seoul_bus_stop_hourly` | 서울 버스 노선별 정류장별 시간대별 승하차 (월 합계) | 2023-12 ~ 2026-10 (월 파일) | 35 | 498.6MB | - | 이용허락범위 제한 없음 | 없음 |
 | bronze | `seoul_subway_station_daily` | 서울 지하철 호선별 역별 일별 승하차 | 2023-12 ~ 2026-10 (월 파일) | 35 | 39.8MB | - | 미확인 | 없음 |
-| bronze | `kma_asos_hourly` | 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천) | 2023-12-01 ~ 2026-12-10 | 28 | 102.6MB | - | 미확인 | 없음 |
+| bronze | `kma_asos_hourly` | 기상청 종관기상관측(ASOS) 시간자료, 7개 지점(서울·수원·인천·동두천·파주·양평·이천) | 2023-12-01 ~ 2026-12-10 | 28 | 102.8MB | - | 미확인 | 없음 |
 | bronze | `kasi_holidays` | 한국천문연구원 특일 정보(공휴일) | 2023 ~ 2027 | 5 | 9.8KB | - | 미확인 | 없음 |
 | bronze | `gbis_past_arrival_3103` | 경기버스정보 과거 도착기록 (3103번, 회차 전후 9개 정류장) | 2026-11-25 ~ 2026-11-30 | 6 | 214.5KB | - | 경기버스정보 이용약관상 상업적 이용·무단 배포 금지 | 없음 |
 | bronze | `seoul_living_move_sample` | 수도권 생활이동 (출도착 행정동별 수단), 하루치 표본 | 2026-10-29 하루 | 1 | 87.3MB | - | 분석 결과물 이용 가능(출처 표시), 원본 재배포·유상 제공 금지 | 없음 |
@@ -30,6 +30,7 @@
 | gold | `live_label` | 실시간 정답 (노선·편당 1행, 핵심 정류장 도착 전 마지막 관측 빈자리 ≤ 1, 결정 0017·0034) | 2026-12-10 ~ 2026-12-15 | 3 | 71.9KB | 906 | - | 없음(차량번호 없음, vehId만) |
 | gold | `eta_obs` | 화면 도착 시각용 실측 소요 (편마다 핵심 정류장 앞 관측 한 행, 결정 0036) | - | 0 | 0B | - | - | 없음(차량번호 없음, vehId만) |
 | gold | `quality` | 날짜·정류장별 모델 품질 지표(10분 전 예측 대 실시간 정답, F029·결정 0030) | 2026-12-10 ~ 2026-12-15 | 3 | 5.7KB | 16 | - | 없음 |
+| gold | `public_summary` | 공개 페이지 요약(F039, 결정 0037). live.json 서빙 VM 2분마다, night.json 밤 정리 | - | 0 | 0B | - | - | 없음(허용 키만, 차량 ID·trip_key 없음). 누구나 읽기 |
 
 ## 상세
 
@@ -283,3 +284,19 @@
 | `brier_m2, brier_te_b1` | p_cal_rt와 조회표의 Brier |
 | `ece10` | 10구간 보정 오차(기록용, 표본 적으면 흔들림) |
 | `spiegel_z` | 그날 Spiegelhalter Z |
+
+### `public_summary`
+
+- **위치**: `gs://transportacle-public/{live,night}.json (배치 VM 사본 data/lake/gold/public/night.json)`
+- **형식**: json
+- **단위**: 파일 하나가 최신 상태 한 건(덮어씀)
+- **키**: `generated_at`
+- **만드는 명령**: models/serve_live.py(live), uv run --group model models/public_summary.py night --date D --upload
+- **입력**: `prediction_m2`, `live_label`, `quality`
+
+| 열 | 뜻 |
+|---|---|
+| `next` | 3103 화랑공원남편 다음 편 도착 예상 HH:MM·탈 확률(최대 5) |
+| `routes` | 노선별 n·pos·brier_m2·brier_table(가장 이른 lead) |
+| `history` | 최근 7일 전 노선 합계 |
+- **주의**: 파일이 없다

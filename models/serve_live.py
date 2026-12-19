@@ -40,6 +40,8 @@ PAGE = Path(__file__).with_name("serving_page.html")  # 폰 화면(F016)
 GOLD_PREFIX = os.environ.get("GOLD_PREFIX", "lake/gold/")  # 배치 gold_sync 대상(결정 0028)
 HISTORY_DAYS = 7
 HISTORY_EVERY = 3600  # 초. 배치(22:30)가 올린 정답을 다시 읽는 주기
+PUBLIC_BUCKET = os.environ.get("PUBLIC_BUCKET", "transportacle-public")  # 공개 페이지(F039, 결정 0037). 빈 값이면 안 올림
+PUBLIC_EVERY = 120  # 초. live.json 올리는 주기
 
 log = logging.getLogger("serve-live")
 
@@ -123,6 +125,18 @@ class Gcp:
     def seek(self, when):
         self.call(f"{PUBSUB}/v1/{SUBSCRIPTION}:seek",
                   {"time": when.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")})
+
+    def put_public(self, name, body):
+        """공개 버킷에 JSON 객체를 올린다(F039). 캐시하지 않게 cacheControl을 같이 쓴다."""
+        b = "transportacle-part"
+        meta = json.dumps({"name": name, "cacheControl": "no-cache, max-age=0", "contentType": "application/json"})
+        data = (f"--{b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n"
+                f"--{b}\r\nContent-Type: application/json\r\n\r\n").encode() + body + f"\r\n--{b}--\r\n".encode()
+        req = urllib.request.Request(f"{STORAGE}/upload/storage/v1/b/{PUBLIC_BUCKET}/o?uploadType=multipart", data=data,
+                                     headers={"Authorization": f"Bearer {self.token()}",
+                                              "Content-Type": f"multipart/related; boundary={b}"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            r.read()
 
     def gold_object(self, path):
         """gold 객체 바이트. 없으면 None."""
@@ -254,6 +268,7 @@ def main():
     import eta_recent as er
     import feature_rules as fr
     import live_lookup as lk
+    import public_summary as ps
     import serve_predict as sp
 
     bundle = sp.Bundle()
@@ -269,6 +284,7 @@ def main():
     api = Api(args.host, args.port)
     last = 0.0
     hist, hist_key, force, recent = None, None, False, None
+    pub_last, last_lag = 0.0, None
     offday = lambda d: bool(bundle.cal[d]["is_offday"]) if d in bundle.cal else d.weekday() >= 5
     while True:
         got, new, day = drain(day, gcp, new_day)
@@ -300,8 +316,21 @@ def main():
                 lag = (datetime.now(KST) - datetime.fromisoformat(res["last_line"]["received_at"])).total_seconds()
             log.info("state as_of=%s trips=%d lines=%d dup=%d lag_s=%s", res["as_of"], res["counts"]["trips"],
                      len(day.lines), day.dup, "na" if lag is None else f"{lag:.2f}")
+            last_lag = lag if lag is not None else last_lag
+            if PUBLIC_BUCKET and time.monotonic() - pub_last >= PUBLIC_EVERY:
+                pub_last = time.monotonic()
+                body = json.dumps(ps.live(res, len(day.lines), day.dup, last_lag), ensure_ascii=False).encode("utf-8")
+                threading.Thread(target=publish_public, args=(gcp, body), daemon=True).start()
         if not got:
             time.sleep(1)
+
+
+def publish_public(gcp, body):
+    """live.json 올리기(F039). 실패해도 서빙은 계속한다."""
+    try:
+        gcp.put_public("live.json", body)
+    except Exception as e:  # noqa: BLE001 — 공개 페이지는 부가 기능
+        log.warning("public live.json upload failed: %s", e)
 
 
 if __name__ == "__main__":

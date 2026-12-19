@@ -328,3 +328,18 @@ datasets:
       ece10: 10구간 보정 오차(기록용, 표본 적으면 흔들림)
       spiegel_z: 그날 Spiegelhalter Z
     pii: 없음
+  - id: public_summary
+    layer: gold
+    title: 공개 페이지 요약(F039, 결정 0037). live.json 서빙 VM 2분마다, night.json 밤 정리
+    path: gs://transportacle-public/{live,night}.json (배치 VM 사본 data/lake/gold/public/night.json)
+    format: json
+    grain: 파일 하나가 최신 상태 한 건(덮어씀)
+    keys: [generated_at]
+    time_column: generated_at
+    produced_by: models/serve_live.py(live), uv run --group model models/public_summary.py night --date D --upload
+    inputs: [prediction_m2, live_label, quality]
+    columns:
+      next: 3103 화랑공원남편 다음 편 도착 예상 HH:MM·탈 확률(최대 5)
+      routes: 노선별 n·pos·brier_m2·brier_table(가장 이른 lead)
+      history: 최근 7일 전 노선 합계
+    pii: 없음(허용 키만, 차량 ID·trip_key 없음). 누구나 읽기

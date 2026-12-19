@@ -2,6 +2,13 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-19 17:40 — F039 공개 설명 페이지(실제 데이터 갱신)
+- 사용자: 처음 보는 사람용 시각 자료 → "하루 동안 어디서" 확장 → 주기 갱신 B안 → 파일 목록 "이대로 진행". 결정 0037.
+- 바꾼 것: `site/index.html`(작동 방식 12단계, 버스 따라가기, 밤 정리 사슬, 지금 이 순간), `models/public_summary.py`(live·night, 허용 키만), `models/serve_live.py`(2분마다 live.json, 별도 스레드·실패 무시), `orchestration/definitions.py`(public_summary 자산), `infra/public_site.tf`.
+- 배포: terraform 5개 추가(버킷·allUsers 읽기·서빙/배치 쓰기·페이지). 서빙 VM(옛 파일 /srv/transportacle/backup_f039/old.tar, 복구 152.9초), 배치 VM(/srv/batch/backup_f039/old.tar, 데몬·웹서버 재시작). 12-18 public_summary만 실행 10초 성공.
+- 확인: https://storage.googleapis.com/transportacle-public/index.html 200, live.json 17:31:48 생성(3편 추적, 확률 0편), night.json 12-18 21노선·7일. 시험 35 OK. ruff는 uv 캐시 잠금(os error 32)으로 못 돌림.
+- 남은 것(F039 passes false): 수집 시간 중 live.json 갱신 주기, 22:30 정기 실행 뒤 night.json 날짜 확인.
+
 ## 2026-12-19 15:40 — #146 품질 지표 노선별, #145 날씨 실패에도 예측 계속, 12-17 재처리
 - 사용자 "그동안 할 일" → 1·2번 "진행, 모든 수단을 동원".
 - `models/quality_daily.py`: 노선·날짜로도 붙임, metrics 노선×정류장, 경고 전 노선(all)·3103(checks_3103) 따로. 12-18: 21노선 21행, 3103 최근 7일 27편 만석 0(보정 정상), 기준표 비교 보류(만석 1).

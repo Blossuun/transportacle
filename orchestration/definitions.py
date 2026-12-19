@@ -107,6 +107,16 @@ def gold_sync(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata={"synced": dg.MetadataValue.json(done)})
 
 
+@dg.asset(partitions_def=daily, group_name="daily", deps=[gold_sync], kinds={"gcs"})
+def public_summary(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+    """공개 페이지 night.json(F039, 결정 0037). 허용한 값만 모아 공개 버킷에 올린다. GOLD_BUCKET이 없으면(PC) 파일만 만든다."""
+    d = context.partition_key
+    args = ["models/public_summary.py", "night", "--date", d] + (["--upload"] if GOLD_BUCKET else [])
+    _cli(context, *args)
+    s = _read_summary(GOLD / "public" / "night.json")
+    return dg.MaterializeResult(metadata={"routes": len(s["routes"]), "uploaded": bool(GOLD_BUCKET)})
+
+
 @dg.asset_check(asset=prediction_m2, blocking=True)
 def raw_vs_prediction(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
     """원본 3103 위치 응답 수(중복 제거 뒤) = 예측 기록의 버스 응답 수(결정 0026 보강 O3의 첫 대조)."""
@@ -125,5 +135,5 @@ daily_job = dg.define_asset_job("daily_batch", selection=dg.AssetSelection.group
 # 수집 끝(22:00 KST) 뒤 보관 지연(최대 5분)을 넘겨 22:30에 그날 파티션을 실행한다
 daily_schedule = dg.build_schedule_from_partitioned_job(daily_job, hour_of_day=22, minute_of_hour=30)
 
-defs = dg.Definitions(assets=[raw_day, prediction_m2, live_label, quality, gold_sync], asset_checks=[raw_vs_prediction],
+defs = dg.Definitions(assets=[raw_day, prediction_m2, live_label, quality, gold_sync, public_summary], asset_checks=[raw_vs_prediction],
                       jobs=[daily_job], schedules=[daily_schedule])

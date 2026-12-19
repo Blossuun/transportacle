@@ -526,5 +526,18 @@
       "M2 서빙 결과가 코드 변경 전과 같은지(TRANSPORTACLE_MODEL 미설정) 확인한다"
     ],
     "passes": false
+  },
+  {
+    "id": "F039",
+    "category": "ops",
+    "tasks_ref": "결정 0037",
+    "description": "처음 보는 사람이 프로젝트가 어떻게 작동하는지와 마지막으로 처리한 실제 데이터를 보는 공개 페이지(2026-12-19 사용자 \"B안으로 진행\", \"이대로 진행\")",
+    "steps": [
+      "https://storage.googleapis.com/transportacle-public/index.html 이 로그인 없이 열리고 '지금 이 순간'에 live.json·night.json 값이 보인다",
+      "수집 시간(16~22시)에 live.json generated_at이 5분 안으로 갱신된다(서빙 VM 2분 주기)",
+      "22:30 정기 실행 뒤 night.json service_date가 그날로 바뀐다(Dagster public_summary)",
+      "live.json·night.json에 차량 ID·trip_key·원본 응답이 없다"
+    ],
+    "passes": false
   }
 ]
