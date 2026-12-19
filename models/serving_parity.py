@@ -33,17 +33,18 @@ KST = fr.KST
 
 
 def lead_pairs(con, day):
-    """학습 쪽 seat_tL·rem_tL. attach_leads와 같은 규칙: 같은 키가 여러 번이면 빈 값."""
-    cols = ", ".join(f"seat_t{t}, rem_t{t}" for t in LEADS)
+    """학습 쪽 seat_tL·rem_tL·hw_tL·pseat_tL(F038). attach_leads와 같은 규칙: 같은 키가 여러 번이면 빈 값."""
+    gap = {r[0] for r in con.sql(f"DESCRIBE SELECT * FROM read_parquet('{LEAD_FULL}')").fetchall()} >= {"hw_t5", "pseat_t5"}
+    cols = ", ".join(f"seat_t{t}, rem_t{t}" + (f", hw_t{t}, pseat_t{t}" if gap else "") for t in LEADS)
     df = con.sql(f"""SELECT vehicle_key, start_min, count(*) OVER (PARTITION BY vehicle_key, start_min) AS k, {cols}
                      FROM read_parquet('{LEAD_FULL}') WHERE service_date = '{day}' AND route_id = {sp.ROUTE}
                      AND stop_index = {sp.TARGET}""").df()
     out = {}
     for row in df.itertuples(index=False):
         for t in LEADS:
-            seat = getattr(row, f"seat_t{t}") if row.k == 1 else np.nan
-            rem = getattr(row, f"rem_t{t}") if row.k == 1 else np.nan
-            out[(int(row.vehicle_key), int(row.start_min), t)] = (seat, rem)
+            have = ("seat", "rem", "hw", "pseat") if gap else ("seat", "rem")
+            vals = [getattr(row, f"{c}_t{t}") if row.k == 1 and c in have else np.nan for c in ("seat", "rem", "hw", "pseat")]
+            out[(int(row.vehicle_key), int(row.start_min), t)] = tuple(vals)
     return out
 
 
@@ -62,7 +63,7 @@ def visit_obs(v):
         "stationSeq": int(v["stop_sequence"]), "remainSeatCnt": None if pd.isna(remain) else int(remain)})]
 
 
-def learning_features(r, lead, seat, rem, b):
+def learning_features(r, lead, seat, rem, b, hw=np.nan, pseat=np.nan):
     feats = {"start_min": float(r.start_min), "stop_index": float(sp.TARGET),
              "univ_week": np.nan if pd.isna(r.univ_week) else float(r.univ_week),
              "is_bridge": float(r.is_bridge), "is_labor_day": float(r.is_labor_day), "is_year_end": float(r.is_year_end),
@@ -71,7 +72,8 @@ def learning_features(r, lead, seat, rem, b):
              "rain_mm": float(r.rain_mm), "temp_c": np.nan if pd.isna(r.temp_c) else float(r.temp_c),
              "snow_cm": float(r.snow_cm), "cap": float(b.cap[int(r.vehicle_key)]),
              "seat_lead": np.nan if pd.isna(seat) else float(seat), "rem_lead": np.nan if pd.isna(rem) else float(rem),
-             "lead_min": float(lead), "dtype": r.dtype, "univ_state": r.univ_state}
+             "lead_min": float(lead), "dtype": r.dtype, "univ_state": r.univ_state,
+             "hw_lead": np.nan if pd.isna(hw) else float(hw), "pseat_lead": np.nan if pd.isna(pseat) else float(pseat)}
     keys = {"te_l0": (sp.ROUTE, sp.TARGET_ID), "te_b0": (sp.ROUTE, sp.TARGET_ID, r.slot),
             "te_b1": (sp.ROUTE, sp.TARGET_ID, r.slot, r.dtype), "te_stop": (sp.TARGET_ID, r.slot)}
     for name, key in keys.items():
@@ -107,8 +109,8 @@ def main(day):
     rows_ok, causes, examples = 0, {}, []
     for i, r in enumerate(base.itertuples(index=False)):
         lead = int(pick[i])
-        seat, rem = leads.get((int(r.vehicle_key), int(r.start_min), lead), (np.nan, np.nan))
-        learn = learning_features(r, lead, seat, rem, b)
+        seat, rem, hw, pseat = leads.get((int(r.vehicle_key), int(r.start_min), lead), (np.nan,) * 4)
+        learn = learning_features(r, lead, seat, rem, b, hw, pseat)
         # 같은 차량·출발 분의 편 찾기(silver 방문)
         cand = [k for k, g in trips.items() if (g.vehicle_key == r.vehicle_key).any()
                 and (g[g.stop_index == sp.TARGET].shape[0] == 1)]
@@ -129,7 +131,8 @@ def main(day):
         tgt = g[g.stop_index == sp.TARGET].iloc[0]
         t_arr = pd.Timestamp(tgt.arrival_time).tz_convert(KST).to_pydatetime()
         t_cut = t_arr - pd.Timedelta(minutes=lead)
-        obs = sorted([o for _, v in g.iterrows() for o in visit_obs(v) if o[0] <= t_cut], key=lambda o: o[0])
+        # F038: 앞차를 찾도록 같은 노선 모든 편의 방문을 시각 순으로 넣는다(대상 편은 전과 같은 관측)
+        obs = sorted([o for _, v in vis.iterrows() for o in visit_obs(v) if o[0] <= t_cut], key=lambda o: o[0])
         rep = sp.Replay(b)
         for t, _, bus in obs:
             rep.feed(t, [bus])
@@ -137,7 +140,7 @@ def main(day):
         if trip is None or trip.start is None:
             causes["서빙: 편 첫 정류장 미관측(T 이전)"] = causes.get("서빙: 편 첫 정류장 미관측(T 이전)", 0) + 1
             continue
-        serve, why = sp.features_at(b, trip, lead, wx_time=t_arr)
+        serve, why = sp.features_at(b, trip, lead, wx_time=t_arr, others=rep.trips + list(rep.cur.values()))
         if serve is None:
             causes[f"서빙: {why}"] = causes.get(f"서빙: {why}", 0) + 1
             continue

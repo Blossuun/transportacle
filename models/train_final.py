@@ -27,16 +27,25 @@ import lead_time  # noqa: E402
 import recalibrate  # noqa: E402
 
 MODEL_DIR = lead_time.MODEL_DIR
+GAP = "--gap" in sys.argv  # F038: 앞차 간격·앞차 빈자리를 더한 M3를 gold/model/m3/에(M2는 그대로)
+SHARED = ["te_l0", "te_b0", "te_b1", "te_stop", "cap", "eta", "drop"]  # features.py·lead_time.py 산출물(M2와 같은 표)
 
 
 def main():
+    global MODEL_DIR
     sys.stdout.reconfigure(encoding="utf-8")
+    if GAP:
+        import shutil
+        src, MODEL_DIR = MODEL_DIR, MODEL_DIR.parent / "m3"
+        MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        for f in [f"{n}.parquet" for n in SHARED] + ["encodings.json"]:
+            shutil.copy2(src / f, MODEL_DIR / f)
     fit, calib, _, nums = compare.load("full", "m1")
     fit, calib = lead_time.attach_leads(fit, calib, path=lead_time.LEAD_FULL)
     rng = np.random.default_rng(0)
     fit = calibrate.assign_lead(fit, rng.choice(calibrate.LEADS, len(fit)))
     calib = calibrate.assign_lead(calib, rng.choice(calibrate.LEADS, len(calib)))
-    cols = nums + calibrate.LEAD_COLS + compare.CATS
+    cols = nums + calibrate.LEAD_COLS + (calibrate.GAP_COLS if GAP else []) + compare.CATS
     t0 = time.time()
     model = lgb.train(compare.LGB_PARAMS | {"objective": "binary"}, lgb.Dataset(fit[cols], fit.y), 2000,
                       valid_sets=[lgb.Dataset(calib[cols], calib.y)], callbacks=[lgb.early_stopping(50, verbose=False)])
@@ -53,7 +62,7 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
     from runlog import _commit
     meta = {
-        "task": "3-6", "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": _commit(),
+        "task": "F038" if GAP else "3-6", "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": _commit(),
         "train_dates": [str(fit.service_date.min().date()), str(fit.service_date.max().date())],
         "early_stop_dates": [str(calib.service_date.min().date()), str(calib.service_date.max().date())],
         "rows": {"fit": len(fit), "early_stop": len(calib)},
@@ -74,5 +83,5 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
     from runlog import run  # logs/runs/에 시작·종료·시간·최대 메모리
 
-    with run("train_final"):
+    with run("train_final", gap=GAP):
         main()

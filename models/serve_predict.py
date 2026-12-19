@@ -10,6 +10,7 @@ raw 파일의 위치 응답을 시간순으로 읽어 편 상태를 만들고, �
 """
 import argparse
 import json
+import os
 import sys
 from collections import Counter, namedtuple
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ import feature_rules as fr  # noqa: E402
 import recalibrate  # noqa: E402  재보정 조건 키(condition)와 최소 행 수(MIN_ROWS)
 from trip_logic import ROUTE_ID, is_front_start, is_new_trip, is_route_location  # noqa: E402  편 분할 규칙은 trip_logic 한 곳
 
-MODEL_DIR = ROOT / "data/lake/gold/model/m2"
+MODEL_DIR = ROOT / "data/lake/gold/model" / os.environ.get("TRANSPORTACLE_MODEL", "m2")  # F038: m3 비교·전환
 CALENDAR = (ROOT / "data/lake/silver/calendar_day/data.parquet").as_posix()
 OUT = ROOT / "data/lake/gold/model_compare"
 STOP_MAP = ROOT / "data/lake/gold/serving/stop_map.json"  # models/build_stop_map.py가 만든다
@@ -178,6 +179,7 @@ class Trip:
     start: datetime | None = None
     obs: dict = field(default_factory=dict)   # 정류장 index -> 관측한 stationSeq
     seat: dict = field(default_factory=dict)  # 정류장 index -> 머문 동안 마지막 remainSeatCnt
+    at: dict = field(default_factory=dict)    # 정류장 index -> 처음 본 시각(F038 앞차 간격)
     target_seen: bool = False
     passed: bool = False
     pred: dict | None = None
@@ -253,6 +255,7 @@ class Replay:
             idx = self.stops.get(sid) if sid is not None else None
             if idx is not None:
                 trip.obs[idx] = seq
+                trip.at.setdefault(idx, t)
                 if remain is not None:
                     trip.seat[idx] = remain
                 trip.target_seen |= idx == self.target.idx
@@ -292,13 +295,49 @@ class Replay:
             return "ETA 키 없음", None
         if eta > MAX_ETA:
             return "ETA 45분 초과", None
-        feats, why = features_at(b, trip, max(MIN_ETA, eta), wx_time=t, target=self.target)
+        feats, why = features_at(b, trip, max(MIN_ETA, eta), wx_time=t, target=self.target,
+                                 others=self.trips + list(self.cur.values()))
         return (None, feats) if feats is not None else (why, None)
 
 
-def features_at(b, trip, lead, wx_time, target=MAIN_TARGET):
-    """편 상태와 도착까지 남은 분(lead)으로 특징 27개를 만든다. 제외 판정은 하지 않는다. 사유가 있으면 (None, 사유).
-    wx_time: 날씨를 고를 시각(서빙은 수신 시각, 5-3a-4 비교는 도착 시각). target: 노선·목표 정류장(F027c)."""
+def _pass_time(o, i):
+    """편 o가 정류장 i를 지난 시각. 본 적 없으면 앞뒤로 본 정류장 시각을 정류장 수로 선형 보간(둘 다 있을 때만)."""
+    if i in o.at:
+        return o.at[i]
+    lo = max((k for k in o.at if k < i), default=None)
+    hi = min((k for k in o.at if k > i), default=None)
+    if lo is None or hi is None:
+        return None
+    return o.at[lo] + (o.at[hi] - o.at[lo]) * ((i - lo) / (hi - lo))
+
+
+def gap_at(trip, i, others):
+    """F038: 정류장 i를 이 편 바로 앞서 지난 편(앞차)과의 간격(분)과 앞차 빈자리(그 정류장, 없으면 그 앞 마지막 값).
+    학습(lead_time.build_lead hw·pseat)과 같은 정의. 앞차가 없으면 (nan, nan)."""
+    me = trip.at.get(i)
+    if me is None:
+        return np.nan, np.nan
+    best = None
+    for o in others:
+        if o is trip:
+            continue
+        ti = _pass_time(o, i)
+        if ti is not None and ti < me and (best is None or ti > best[0]):
+            best = (ti, o)
+    if best is None:
+        return np.nan, np.nan
+    ti, o = best
+    seat = o.seat.get(i)
+    if seat is None:
+        before = [k for k in o.seat if k < i]
+        seat = o.seat[max(before)] if before else None
+    return (me - ti).total_seconds() / 60.0, np.nan if seat is None else float(seat)
+
+
+def features_at(b, trip, lead, wx_time, target=MAIN_TARGET, others=()):
+    """편 상태와 도착까지 남은 분(lead)으로 특징 27개(+F038 앞차 2개)를 만든다. 제외 판정은 하지 않는다. 사유가 있으면 (None, 사유).
+    wx_time: 날씨를 고를 시각(서빙은 수신 시각, 5-3a-4 비교는 도착 시각). target: 노선·목표 정류장(F027c).
+    others: 같은 노선의 다른 편들(앞차 찾기). 모델이 쓰지 않으면(M2) 값은 무시된다."""
     known = [(i, trip.seat[i]) for i, s in trip.obs.items() if s < trip.seq and i < target.idx and i in trip.seat]
     if not known:
         return None, "확정 정류장 없음"
@@ -328,6 +367,7 @@ def features_at(b, trip, lead, wx_time, target=MAIN_TARGET):
         "cap": float(b.cap[veh]), "seat_lead": float(seat_lead), "rem_lead": float(rem_lead),
         "lead_min": float(lead), "dtype": dtype, "univ_state": univ_state,
     }
+    feats["hw_lead"], feats["pseat_lead"] = gap_at(trip, last_i, others)
     r, sid = target.route, target.stop
     keys = {"te_l0": (r, sid), "te_b0": (r, sid, slot), "te_b1": (r, sid, slot, dtype), "te_stop": (sid, slot)}
     for name, key in keys.items():

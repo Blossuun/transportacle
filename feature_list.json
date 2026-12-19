@@ -513,5 +513,18 @@
       "lead_min 실험(lead_source_exp, 7~8월 핵심 정류장 위험 칸 Brier) 결과를 결정 0036에 적고, L이 신뢰구간 밖으로 나으면 lead_min 변경을 별도 승인받는다"
     ],
     "passes": false
+  },
+  {
+    "id": "F038",
+    "category": "model",
+    "tasks_ref": "findings 2026-12-19 실시간 확률 오차 원인",
+    "description": "앞차 간격(빈자리를 잡은 정류장에서 같은 노선 앞차와의 통과 시각 차)과 앞차 빈자리를 M2 입력에 더한 M3를 학습하고, 학습·서빙이 같은 값을 쓰며 M2보다 정확한지 판정한다(2026-12-19 사용자 \"간격 특징 재학습\", A+B)",
+    "steps": [
+      "시험 창(1~8월 학습, 9~10월 평가)에서 M2 대 M3 위험 칸 Brier·AUC·3103 화랑공원 Brier를 시점(5~45분)별로 적는다(lead_time.py gap)",
+      "serving_parity가 hw_lead·pseat_lead를 포함해 기존 불일치(seat_lead·rem_lead #49 유형) 외 새 불일치가 없는지 확인한다",
+      "실시간 12-10~18 원본을 M3로 다시 돌려 결정 0022 방식 10분 전 Brier를 M2와 같은 편에서 비교한다",
+      "M2 서빙 결과가 코드 변경 전과 같은지(TRANSPORTACLE_MODEL 미설정) 확인한다"
+    ],
+    "passes": false
   }
 ]

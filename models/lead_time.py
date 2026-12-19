@@ -3,6 +3,7 @@
     uv run --group model models/lead_time.py lead      # 도착 T분 전 빈자리 특징(1~8월, 수 분)
     uv run --group model models/lead_time.py eval      # T별 LightGBM 학습·평가(검증 기간)
     uv run --group model models/lead_time.py lead full # 최종 모델(3-6)용 1~10월, 평소 감소 전체 OOF + 실시간용 표 저장
+    uv run --group model models/lead_time.py gap       # F038 앞차 간격 특징 비교(시험 창, lead full 뒤)
 
 - seat_tT: 이 정류장 도착 T분 전까지 지난 정류장들의 마지막 빈자리. 실시간에서는 "지금 버스 빈자리"이고
   도착까지 T분 남았다는 뜻이다. 정거장 수(seat_k3)보다 실제 사용(시각 기준)과 맞는다.
@@ -29,7 +30,7 @@ LEAD_FULL = WORK / "lead_seats_full.parquet"
 MODEL_DIR = ROOT / "data/lake/gold/model/m2"
 LEADS = [5, 10, 15, 20, 30, 45]
 DROP_TRAIN_END = "2026-07-01"  # 평소 좌석 감소는 검증 창의 학습 기간에서만
-EXTRA = ["rem", "drop"]  # 3-4b: 남은 정류장 수, 그 정류장들의 평소 좌석 감소 합
+EXTRA = ["rem", "drop", "hw", "pseat"]  # 3-4b: 남은 정류장 수, 평소 좌석 감소 합. F038: 앞차 간격(분), 앞차 빈자리
 
 
 def build_lead(end="2026-08-31", drop_end=DROP_TRAIN_END, out=LEAD, save_drop=None):
@@ -69,12 +70,17 @@ def build_lead(end="2026-08-31", drop_end=DROP_TRAIN_END, out=LEAD, save_drop=No
         LEFT JOIN lead_drop d ON d.route_id = v.route_id AND d.stop_id = v.stop_id AND d.slot = {vslot}
         LEFT JOIN lead_drop_day dd ON dd.route_id = v.route_id AND dd.stop_id = v.stop_id AND dd.slot = {vslot}
                                   AND dd.service_date = v.service_date)
-      SELECT *, sum(drop_avg) OVER (PARTITION BY trip_key ORDER BY stop_index ROWS UNBOUNDED PRECEDING) AS cum_drop FROM j""")
+      SELECT *, sum(drop_avg) OVER (PARTITION BY trip_key ORDER BY stop_index ROWS UNBOUNDED PRECEDING) AS cum_drop,
+             -- F038: 같은 날·노선·정류장을 바로 앞서 지난 편(앞차)과의 통과 시각 차, 앞차가 그 정류장을 떠날 때 빈자리
+             -- 시각은 빈자리 known_at과 같은 출발(없으면 도착). 서빙은 그 정류장을 처음 본 시각(serve_predict.gap_at)
+             date_diff('second', lag(coalesce(departure_time, arrival_time)) OVER pw, coalesce(departure_time, arrival_time)) / 60.0 AS hw,
+             lag(coalesce(remain_seat_after, prev_seat)) OVER pw AS pseat
+      FROM j WINDOW pw AS (PARTITION BY service_date, route_id, stop_index ORDER BY coalesce(departure_time, arrival_time))""")
     con.execute("DROP TABLE lead_v; DROP TABLE lead_drop_day")
     if save_drop:  # 실시간용: drop_avg = s / n (노선×정류장×출발 10분, KST)
         con.execute(f"COPY lead_drop TO '{save_drop.as_posix()}' (FORMAT parquet)")
     con.execute("""CREATE OR REPLACE TABLE lead_src AS
-      SELECT trip_key, coalesce(departure_time, arrival_time) AS known_at, remain_seat_after AS seat, stop_index, cum_drop
+      SELECT trip_key, coalesce(departure_time, arrival_time) AS known_at, remain_seat_after AS seat, stop_index, cum_drop, hw, pseat
       FROM lead_c WHERE remain_seat_after IS NOT NULL""")
     joins = "\n".join(f"ASOF LEFT JOIN lead_src s{t} ON s{t}.trip_key = r.trip_key AND r.arrival_time - INTERVAL {t} MINUTE >= s{t}.known_at"
                       for t in LEADS)
@@ -82,7 +88,9 @@ def build_lead(end="2026-08-31", drop_end=DROP_TRAIN_END, out=LEAD, save_drop=No
     ok = "s{t}.stop_index < r.stop_index"
     cols = ", ".join(f"CASE WHEN {ok.format(t=t)} THEN s{t}.seat END AS seat_t{t}, "
                      f"CASE WHEN {ok.format(t=t)} THEN r.stop_index - s{t}.stop_index - 1 END AS rem_t{t}, "
-                     f"CASE WHEN {ok.format(t=t)} THEN r.cum_drop - r.drop_avg - s{t}.cum_drop END AS drop_t{t}" for t in LEADS)
+                     f"CASE WHEN {ok.format(t=t)} THEN r.cum_drop - r.drop_avg - s{t}.cum_drop END AS drop_t{t}, "
+                     f"CASE WHEN {ok.format(t=t)} THEN s{t}.hw END AS hw_t{t}, "
+                     f"CASE WHEN {ok.format(t=t)} THEN s{t}.pseat END AS pseat_t{t}" for t in LEADS)
     con.execute(f"""COPY (
       SELECT r.service_date, r.route_id, r.vehicle_key, r.stop_index,
              hour(r.trip_start + INTERVAL 9 HOUR) * 60 + minute(r.trip_start + INTERVAL 9 HOUR) AS start_min,
@@ -189,6 +197,45 @@ def evaluate_split():
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def evaluate_gap():
+    """F038: 앞차 간격·앞차 빈자리(GAP_COLS)를 M2 입력에 더하면 나아지나. 시험 창(1~8월 학습, 9~10월 평가).
+
+    M2와 같은 방식(학습 행마다 5~45분 중 하나 무작위)으로 학습하고, 평가는 시점별(5~45분 고정)로 같은 행에서 비교한다.
+    hw·pseat는 그 편·앞차의 관측값이라 lead_seats_full(1~10월)을 써도 평가 기간 정보가 학습에 새지 않는다.
+    """
+    import calibrate
+    fit, calib, ev, nums = compare.load("test", "m1")
+    fit, calib, ev = attach_leads(fit, calib, ev, path=LEAD_FULL)
+    rng = np.random.default_rng(0)
+    fit = calibrate.assign_lead(fit, rng.choice(calibrate.LEADS, len(fit)))
+    calib = calibrate.assign_lead(calib, rng.choice(calibrate.LEADS, len(calib)))
+    risky = (ev.te_b0 >= 0.05).to_numpy()
+    case = ((ev.route_id == compare.CASE[0]) & (ev.stop_id == compare.CASE[1])).to_numpy()
+    y = ev.y.to_numpy()
+    result = {"rows": {"fit": len(fit), "early_stop": len(calib), "eval": len(ev)},
+              "hw_known_share_fit": round(float(fit.hw_lead.notna().mean()), 3)}
+    import lightgbm as lgb
+    for name, cols in {"m2": nums + calibrate.LEAD_COLS, "m3": nums + calibrate.LEAD_COLS + calibrate.GAP_COLS}.items():
+        X = lambda d: d[cols + compare.CATS]
+        t0 = time.time()
+        m = lgb.train(compare.LGB_PARAMS | {"objective": "binary"}, lgb.Dataset(X(fit), fit.y), 2000,
+                      valid_sets=[lgb.Dataset(X(calib), calib.y)], callbacks=[lgb.early_stopping(50, verbose=False)])
+        r = {"seconds": round(time.time() - t0), "trees": m.best_iteration}
+        for t in calibrate.LEADS:
+            e = calibrate.assign_lead(ev, np.full(len(ev), t))
+            pe = m.predict(X(e), num_iteration=m.best_iteration)
+            r[str(t)] = {"risky": compare.scores(pe[risky], y[risky]), "case_3103": compare.scores(pe[case], y[case]),
+                         "risky_exp_pos": round(float(pe[risky].sum()), 1), "risky_pos": int(y[risky].sum())}
+            print(name, t, r[str(t)], flush=True)
+        if name == "m3":
+            r["importance_gain"] = dict(sorted(zip(m.feature_name(), map(float, m.feature_importance("gain"))),
+                                               key=lambda kv: -kv[1])[:12])
+        result[name] = r
+    out = ROOT / "data/lake/gold/model_compare/gap_test.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
@@ -199,4 +246,4 @@ if __name__ == "__main__":
             MODEL_DIR.mkdir(parents=True, exist_ok=True)
             build_lead("2026-10-31", "2026-11-01", LEAD_FULL, MODEL_DIR / "drop.parquet")
         else:
-            {"lead": build_lead, "eval": evaluate, "split": evaluate_split}[sys.argv[1]]()
+            {"lead": build_lead, "eval": evaluate, "split": evaluate_split, "gap": evaluate_gap}[sys.argv[1]]()

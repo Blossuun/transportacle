@@ -30,6 +30,7 @@ LEADS = lead_time.LEADS
 
 # 12-06: 3-4b 남은 정류장 수 추가. drop·exp_seat는 칸 오류로 0이었다(troubleshooting #40), 다시 시험할 때까지 뺀다(3-4h)
 LEAD_COLS = ["seat_lead", "rem_lead", "lead_min"]
+GAP_COLS = ["hw_lead", "pseat_lead"]  # F038: 그 시점 빈자리를 잡은 정류장의 앞차 간격(분)·앞차 빈자리
 
 
 def assign_lead(d, leads):
@@ -40,6 +41,8 @@ def assign_lead(d, leads):
     d["seat_lead"], d["lead_min"] = pick("seat"), leads.astype("float32")
     d["rem_lead"], d["drop_lead"] = pick("rem"), pick("drop")
     d["exp_seat_lead"] = d.seat_lead - d.drop_lead
+    if "hw_t5" in d:
+        d["hw_lead"], d["pseat_lead"] = pick("hw"), pick("pseat")
     return d
 
 

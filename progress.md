@@ -2,6 +2,14 @@
 
 새 항목은 맨 위에 추가한다.
 
+## 2026-12-19 15:10 — F038 앞차 간격 특징 M3(진행 중, 스팟 VM 학습)
+- 사용자: "모든 지표를 극단적으로 줄일 방법" → findings(앞차 간격) → "간격 특징 재학습" → 정의 A+B·파일 5개 승인 → F038 추가.
+- 정의: 빈자리를 잡은 정류장(seat_lead 정류장)에서 같은 날·노선 앞차와의 통과 시각 차(분, 출발 없으면 도착 = 빈자리 known_at 기준), 앞차가 그 정류장을 떠날 때 빈자리(없으면 그 앞 마지막 값). 첫 차는 빈 값.
+- 바꾼 것: `models/lead_time.py`(hw·pseat, `gap` 비교 명령), `models/calibrate.py`(GAP_COLS·assign_lead), `models/train_final.py`(`--gap` → gold/model/m3, M2 표 복사), `models/serve_predict.py`(Trip.at, gap_at, features_at others, TRANSPORTACLE_MODEL), `models/serving_parity.py`(같은 노선 모든 편 재생, hw·pseat 비교).
+- 확인: 1월 silver로 lead 표 시험(2,100만 행, hw 있는 비율 79%, 중앙값 19.4분, 검사 통과, 4분 54초). M2 12-15 예측 변경 전과 모든 열 같음(102,677행, 3분 38초). serving_parity 전과 같음(16/16, seat_lead 8·rem_lead 9). 시험 35 OK. ruff는 uv 캐시 잠금(os error 32)으로 미실행.
+- 실행 중: 스팟 VM `train-f038-gap`(n2-highmem-8, 최대 5시간, 05:55 UTC 시작): lead full → gap 비교 → train_final --gap. 결과 gs://transportacle-raw-1/train/f038-gap/(out/, lead_seats_full.parquet).
+- 남은 것: 결과 받아 시험 창 비교·parity(hw 포함)·실시간 12-10~18 M3 재생 비교 → 판정.
+
 ## 2026-12-19 — 날씨 작업 5xx도 경고로(troubleshooting #142)
 - 12-17 04:30 KST 오류 메일 = API허브 500 1건, 04:33 재시도로 자료 손실 없음. 사용자 "경고로 낮춰": weather-3 배포, ERROR 알림은 4xx·발행 실패만.
 
