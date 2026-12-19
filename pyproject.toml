@@ -1,7 +1,7 @@
 [project]
 name = "transportacle"
 version = "0.1.0"
-description = "3103번 광역버스 탑승 가능성 예측과 수집 파이프라인"
+description = "실시간 대중교통 탑승 가능성 예측과 수집 파이프라인"
 # PyFlink 2.3.0이 Python 3.12까지 지원하므로 모든 구성 요소를 3.12에 맞춘다 (docs/decisions/0004).
 requires-python = ">=3.12"
 dependencies = [

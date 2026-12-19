@@ -1,6 +1,6 @@
 {
  "uid": "transportacle-public",
- "title": "transportacle 3103 운영·품질",
+ "title": "transportacle 운영·품질",
  "tags": [
   "public"
  ],
@@ -776,5 +776,5 @@
   }
  ],
  "version": 1,
- "description": "광역버스 3103 탈 확률 예측 서비스의 수집·전달·VM·모델 품질. 원본·차량 값 없이 집계만."
+ "description": "대중교통 탈 확률 예측 서비스(경기도 광역버스 22노선)의 수집·전달·VM·모델 품질. 원본·차량 값 없이 집계만."
 }
