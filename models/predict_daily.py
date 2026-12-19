@@ -188,9 +188,11 @@ def weather_step(end, run_id, backup_root=BACKUP_ROOT, live=None, fetch=FETCH):
     if rc != 0:
         problems.insert(0, f"fetch_history 종료 코드 {rc}")
     if problems:
+        # #145: 기상청 일시 오류(500 등)로 예측 전체를 멈추지 않는다. 사본으로 되돌려 기존 날씨로 예측하고,
+        # 빠진 시각은 행의 wx_missing과 summary "날씨 갱신"에 남는다. 다음 날 실행이 같은 구간을 다시 받는다.
         restore(backup, live)
-        print("날씨 대조 실패, 사본으로 복원했다:", *problems, sep="\n  ", flush=True)
-        fail("날씨 갱신 실패(예측하지 않음)")
+        print("WARNING 날씨 갱신 실패, 사본으로 복원하고 기존 날씨로 예측한다:", *problems, sep="\n  ", flush=True)
+        return {"사본": rel(backup), "연도별": info, "실패": problems}
     return {"사본": rel(backup), "연도별": info}
 
 

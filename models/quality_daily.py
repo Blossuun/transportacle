@@ -29,24 +29,28 @@ log = logging.getLogger("quality")
 
 
 def matched(gold=GOLD, upto=None):
-    """정답 편마다 L분 전 예측 한 행: service_date, target_stop_id, y(1=만석), p(p_cal_rt), b(te_b1)."""
+    """정답 편마다 L분 전 예측 한 행: service_date, route_id, target_stop_id, y(1=만석), p(p_cal_rt), b(te_b1).
+    노선으로도 붙인다(#146: 핵심 정류장을 여러 노선이 같이 쓴다). 다노선 전(12-14까지) 파일은 route_id가 없어 3103으로 본다."""
     con = duckdb.connect()
     con.sql("SET TimeZone = 'UTC'")
-    lab, pr = gold / "live_label/*/labels.parquet", gold / "prediction_m2/*/rows.parquet"
+    lab = f"read_parquet('{(gold / 'live_label/*/labels.parquet').as_posix()}', union_by_name = true)"
+    pr = f"read_parquet('{(gold / 'prediction_m2/*/rows.parquet').as_posix()}', union_by_name = true)"
+    route = lambda a: f"coalesce({a}.route_id::VARCHAR, '{ROUTE_ID}')"
     if not list(gold.glob("live_label/*/labels.parquet")) or not list(gold.glob("prediction_m2/*/rows.parquet")):
-        return con.sql("SELECT NULL::DATE service_date, NULL::BIGINT target_stop_id, NULL::INT y, "
+        return con.sql("SELECT NULL::DATE service_date, NULL::VARCHAR route_id, NULL::BIGINT target_stop_id, NULL::INT y, "
                        "NULL::DOUBLE p, NULL::DOUBLE b WHERE false").df()
     cut = f"AND l.service_date <= DATE '{upto}'" if upto else ""
     df = con.sql(f"""
         WITH j AS (
-          SELECT l.service_date, l.target_stop_id, l.y, p.p_cal_rt AS p, p.te_b1 AS b,
+          SELECT l.service_date, {route('l')} AS route_id, l.target_stop_id, l.y, p.p_cal_rt AS p, p.te_b1 AS b,
                  epoch(l.target_first_at - p.pred_at) / 60 AS lead,
-                 row_number() OVER (PARTITION BY l.trip_key, l.target_stop_id ORDER BY p.pred_at DESC) AS rn
-          FROM '{lab}' l JOIN '{pr}' p ON p.trip_key = l.trip_key AND p.target_stop_id = l.target_stop_id
+                 row_number() OVER (PARTITION BY l.service_date, {route('l')}, l.trip_key, l.target_stop_id ORDER BY p.pred_at DESC) AS rn
+          FROM {lab} l JOIN {pr} p ON p.trip_key = l.trip_key AND p.target_stop_id = l.target_stop_id
+            AND p.service_date = l.service_date AND {route('p')} = {route('l')}
           WHERE l.status = '정답' AND p.p_cal_rt IS NOT NULL AND p.te_b1 IS NOT NULL {cut}
             AND p.pred_at <= l.target_first_at - INTERVAL {LEAD} MINUTE)
-        SELECT service_date, target_stop_id, y, p, b FROM j WHERE rn = 1 AND lead <= {LEAD} + 2
-        ORDER BY service_date, target_stop_id""").df()
+        SELECT service_date, route_id, target_stop_id, y, p, b FROM j WHERE rn = 1 AND lead <= {LEAD} + 2
+        ORDER BY service_date, route_id, target_stop_id""").df()
     df["service_date"] = [x.date() if hasattr(x, "date") else x for x in df.service_date]
     return df
 
@@ -73,10 +77,13 @@ def spiegelhalter(p, y):
 
 def day_rows(df, d):
     out = []
-    for stop, g in df[df.service_date == d].groupby("target_stop_id"):
+    day = df[df.service_date == d]
+    if "route_id" not in day:
+        day = day.assign(route_id=ROUTE_ID)
+    for (route, stop), g in day.groupby(["route_id", "target_stop_id"]):
         p, b, y = g.p.to_numpy(), g.b.to_numpy(), g.y.to_numpy().astype(float)
         z, _ = spiegelhalter(p, y)
-        out.append({"service_date": d, "route_id": ROUTE_ID, "target_stop_id": int(stop), "lead_min": LEAD,
+        out.append({"service_date": d, "route_id": str(route), "target_stop_id": int(stop), "lead_min": LEAD,
                     "n": len(y), "pos": int(y.sum()), "exp_pos": float(p.sum()), "brier_m2": brier(p, y),
                     "brier_te_b1": brier(b, y), "ece10": ece(p, y), "spiegel_z": z})
     return out
@@ -123,11 +130,14 @@ def check_spc(df, d):
 def run(d, gold=GOLD):
     df = matched(gold, upto=d)
     rows = day_rows(df, d)
-    checks = [check_calibration(df, d), check_baseline(df, d), check_spc(df, d)]
-    for c in checks:
-        if c["state"] == "경고":
-            log.warning(json.dumps({"alert": "model_quality", "service_date": str(d), "route_id": ROUTE_ID} | c,
-                                   ensure_ascii=False))
+    checks = [check_calibration(df, d), check_baseline(df, d), check_spc(df, d)]  # 전 노선
+    main = df[df.route_id == ROUTE_ID] if "route_id" in df else df
+    checks_3103 = [check_calibration(main, d), check_baseline(main, d), check_spc(main, d)]  # 서비스 노선(#146)
+    for route, cs in (("all", checks), (ROUTE_ID, checks_3103)):
+        for c in cs:
+            if c["state"] == "경고":
+                log.warning(json.dumps({"alert": "model_quality", "service_date": str(d), "route_id": route} | c,
+                                       ensure_ascii=False))
     out = gold / "quality" / f"service_date={d}"
     out.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
@@ -136,7 +146,7 @@ def run(d, gold=GOLD):
                                         "exp_pos", "brier_m2", "brier_te_b1", "ece10", "spiegel_z"])
     con.register("f", frame)
     con.sql(f"COPY f TO '{(out / 'metrics.parquet').as_posix()}' (FORMAT parquet)")
-    summary = {"service_date": str(d), "rows": len(rows), "checks": checks}
+    summary = {"service_date": str(d), "rows": len(rows), "checks": checks, "checks_3103": checks_3103}
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     return summary
 
